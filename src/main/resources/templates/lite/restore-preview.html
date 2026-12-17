@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<body>
+<section class="ruled" th:fragment="summary(manifest)">
+    <h2>备份内容</h2>
+    <ul class="plain">
+        <li><span>家庭</span><strong th:text="${manifest.family()}"></strong></li>
+        <li><span>生成时间</span><span th:text="${manifest.createdAt()}"></span></li>
+        <li><span>备份版本</span><span th:text="${manifest.appVersion()}"></span></li>
+        <li><span>管理者登录名</span><span th:text="${manifest.adminLogin()}"></span></li>
+        <li><span>账期范围</span><span th:text="${manifest.firstMonth() == null ? '暂未录入' : manifest.firstMonth() + ' 至 ' + manifest.lastMonth()}"></span></li>
+        <li><span>成员／账户</span><strong th:text="${manifest.counts().get('member') + ' 人／' + manifest.counts().get('lite_account') + ' 个'}"></strong></li>
+    </ul>
+</section>
+</body>
+</html>

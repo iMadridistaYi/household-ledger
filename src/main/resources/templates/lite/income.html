@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org" th:replace="~{lite/shell :: page(~{::main})}">
+<main id="income-page">
+    <link rel="stylesheet" th:href="@{/css/income.css(v=${version})}">
+    <script defer th:src="@{/js/income.js(v=${version})}"></script>
+    <div id="income-data" hidden th:attr="data-month=${month},data-now=${currentMonth},data-me=${viewerId},
+        data-csrf=${_csrf.token},data-header=${_csrf.headerName},data-url=@{/income},data-lib=@{/vendor/exceljs.min.js}">
+        <i th:each="m : ${directory}" th:attr="data-id=${m.id},data-name=${m.displayName},data-active=${m.archivedAt == null}"></i>
+        <b th:each="r : ${book.rows()}" th:attr="data-id=${r.memberId()},data-period=${r.monthStart().toString().substring(0,7)},
+            data-a=${r.salaryGross()},data-b=${r.salaryNet()},data-c=${r.otherIncome()},data-d=${r.employerFund()},
+            data-gross=${r.gross()},data-net=${r.net()},data-version=${r.version()},data-author=${r.recordedBy()}"></b>
+        <b th:each="r : ${book.bonuses()}" th:attr="data-id=${r.memberId()},data-period='bonus',data-year=${r.bonusYear()},data-paid=${r.paidMonth() == null ? '' : r.paidMonth().toString().substring(0,7)},
+            data-a=${r.gross()},data-b=${r.net()},data-gross=${r.gross()},data-net=${r.net()},
+            data-version=${r.version()},data-author=${r.recordedBy()}"></b>
+    </div>
+    <div class="grid two">
+        <article class="card metric"><p th:text="${month.year + ' 年累计税前'}"></p><strong id="year-gross"></strong><p id="bonus-gross"></p></article>
+        <article class="card metric hero"><p th:text="${month.year + ' 年累计到手'}"></p><strong id="year-net"></strong><p id="bonus-net"></p></article>
+    </div>
+    <div class="inc-analysis">
+        <section class="card">
+            <div class="section-head"><h2>月度收入趋势</h2>
+                <div class="inc-controls">
+                    <select id="income-person" aria-label="趋势成员"><option value="">全家</option></select>
+                    <select id="income-basis" aria-label="统计口径"><option value="net">到手</option><option value="gross" th:selected="${basis=='gross'}">税前</option></select>
+                    <select id="income-range" aria-label="趋势范围"><option value="6">近 6 月</option><option value="12" th:selected="${range==12}">近 12 月</option></select>
+                </div>
+            </div>
+            <div class="inc-chart"><canvas id="income-trend" role="img" aria-label="工资趋势"></canvas></div>
+            <small id="trend-note"></small>
+        </section>
+        <section class="card"><h2 id="income-side"></h2><small id="side-note"></small>
+            <div class="inc-chart"><canvas id="income-shares" role="img" aria-label="成员收入占比"></canvas></div>
+            <div class="inc-scroll"><table id="income-breakdown"></table></div>
+        </section>
+    </div>
+    <section class="card">
+        <div class="section-head">
+            <h2 th:text="${month.monthValue + ' 月成员工资'}"></h2>
+            <div class="inc-controls"><button class="secondary" id="import-income">导入收入</button>
+            <button class="primary" id="add-income">录入收入</button></div>
+        </div>
+        <div class="inc-scroll"><table id="month-pay"></table></div>
+        <small>单位为元 · 到手和税前收入含当月到账奖金。年终奖行仅展示明细，不重复加总。历史汇总未拆分，补录明细后按新金额计算。</small>
+    </section>
+    <section class="card">
+        <div class="section-head"><h2 th:text="${month.year + ' 年收入表'}"></h2>
+            <div class="inc-controls"><select id="annual-member" aria-label="年度成员"><option value="">全家</option></select></div>
+        </div>
+        <div class="inc-scroll"><table id="year-pay"></table></div>
+        <small id="annual-note">全家合计按已录入的成员汇总。年终奖可在「录入收入」中填写。</small>
+    </section>
+    <dialog id="income-editor" aria-labelledby="pay-caption">
+        <div class="section-head"><h2 id="pay-caption" th:text="${month.year + ' 年收入'}"></h2><button type="button" class="secondary" data-close>关闭</button></div>
+        <form id="pay-form">
+            <div class="grid two">
+                <label>归属成员<select id="income-member"></select></label><label>收入项目<select id="income-item"></select></label>
+                <label hidden>到账月份<input type="month" id="bonus-paid" min="1900-01" th:max="${currentMonth}"></label>
+                <label><span>税前工资</span><input inputmode="decimal" name="salaryGross"></label>
+                <label><span>到手工资</span><input inputmode="decimal" name="salaryNet"></label>
+                <label>其他收入<input inputmode="decimal" name="otherIncome"></label>
+                <label>单位缴公积金<input inputmode="decimal" name="employerFund"></label>
+            </div>
+            <p id="income-result"></p><small id="income-hint"></small>
+            <p role="alert"></p><button class="primary">保存收入</button>
+        </form>
+    </dialog>
+    <dialog id="income-importer" aria-labelledby="import-caption">
+        <div class="section-head"><h2 id="import-caption" th:text="${month.year + ' 年单人收入导入'}"></h2>
+            <button class="secondary" data-close>关闭</button></div>
+        <div class="inc-controls">
+            <label>成员姓名<input id="import-name" list="income-family" maxlength="80" placeholder="模板中已填可留空"></label>
+            <datalist id="income-family"></datalist><button class="secondary" id="income-download">下载个人模板 (.xlsx)</button>
+        </div>
+        <p>模板 B1 填一次姓名。工资填 B 至 E 列，年终奖填 B、C，H 列可填到账月份（如 2026-12），留空保留原月份或标为待补。整行留空跳过，填 0 会覆盖旧值。文件仅在本机读取。</p>
+        <input aria-label="选择收入文件" id="income-file" type="file" accept=".csv,.xlsx">
+        <label>或粘贴 Excel 表格、CSV 文本<textarea id="income-text" rows="5" maxlength="32768" placeholder="1月,10000,9000,0,1500"></textarea></label>
+        <p role="alert"></p><div id="import-review"></div>
+        <div class="inc-controls"><button class="secondary" id="income-preview">预览导入</button>
+        <button class="primary" id="income-confirm" hidden>确认导入</button></div>
+    </dialog>
+</main>
+</html>

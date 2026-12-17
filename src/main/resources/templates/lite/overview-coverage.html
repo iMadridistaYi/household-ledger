@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<th:block th:fragment="cards">
+    <script defer th:src="@{/js/coverage.js(v=${version})}"></script>
+    <script defer th:src="@{/js/expense-alert.js(v=${version})}"></script>
+    <div id="cash-analysis" class="grid two ov-insights" th:with="c=${coverage},n=${c.history().size()},a=${c.comparison()}">
+        <section class="card ov-insight" id="cash-coverage">
+            <div class="section-head"><h2>家庭现金储备</h2>
+                <button class="text-button" data-open-dialog="coverage-choice">设置 ›</button>
+            </div>
+            <div class="section-head"><span th:if="${c.average()!=null}" th:text="|月均支出 ¥${#numbers.formatDecimal(c.average(),1,'COMMA',2,'POINT')}|"></span>
+                <small th:text="${c.cashNote()}"></small></div>
+            <b th:if="${reserve==null}" th:text="${c.reason() ?: '月均支出不足一分钱'}"></b>
+            <th:block th:if="${reserve!=null}" th:with="r=${reserve},gap=${r.shortfall()}">
+                <div class="cash-equation">
+                    <div>全部现金可维持<b th:text="|${c.duration()} 个月|"></b><small th:text="|现金资产 ¥${#numbers.formatDecimal(cashAssets.total(),1,'COMMA',2,'POINT')}|"></small></div>
+                    <span th:text="${gap?'→':'−'}"></span>
+                    <div>应急金预留<b th:text="|${reserveMonths} 个月|"></b><small th:text="|${gap?'储备目标':'应急储备'} ¥${#numbers.formatDecimal(r.target(),1,'COMMA',2,'POINT')}|"></small></div>
+                    <span th:text="${gap?'→':'='}"></span>
+                    <div th:class="${gap?'ov-negative':'flow-ok'}">不动用应急金可维持<b th:text="|${r.freeMonths()} 个月|"></b><small th:text="|${gap?'尚缺':'可用资金'} ¥${#numbers.formatDecimal(r.left().abs(),1,'COMMA',2,'POINT')}|"></small></div>
+                </div>
+                <div class="cash-split" th:classappend="${gap?'gap':''}">
+                    <div><i th:style="|width:${r.share()}%|"></i></div>
+                    <div class="section-head"><small th:text="|${gap?'已储备':'应急储备'} ${r.share()}%|"></small>
+                        <small th:text="|${gap?'尚缺':'可用资金'} ${r.other()}%|"></small></div>
+                </div>
+            </th:block>
+            <div class="section-head ov-actions">
+                <small th:text="${c.scope() + (n < 3 ? ' · 仅 ' + n + ' 个月样本' : ' · 近 3 个月')}"></small>
+                <button type="button" class="text-button" data-open-dialog="coverage-calc">查看计算 ›</button>
+            </div>
+        </section>
+        <section class="card ov-insight" id="expense-alerts">
+            <div class="section-head"><h2>支出异常提醒</h2>
+                <button type="button" class="text-button" data-open-dialog="expense-compare" th:text="${a.alerts().isEmpty() ? '查看规则 ›' : '查看对比 ›'}"></button>
+            </div>
+            <div th:if="${a.reason()!=null}">
+                <b th:text="${a.reason()}"></b>
+                <a th:if="${a.missing()!=null}" th:href="@{/expenses(month=${a.missing()})}" th:text="|去核对 ${a.missing()} ›|"></a>
+                <a th:if="${a.rule().enabled() and a.missing()==null and a.compared()==0}" th:href="@{/expenses(month=${month})}">查看本月支出 ›</a>
+            </div>
+            <div th:unless="${a.alerts().isEmpty()}">
+                <div class="alert-line" th:each="row : ${a.top()}">
+                    <div><b th:text="${row.name()}"></b> <small th:text="|月均 ¥${#numbers.formatDecimal(row.average(),1,'COMMA',2,'POINT')}|"></small></div>
+                    <b th:text="|¥${#numbers.formatDecimal(row.amount(),1,'COMMA',2,'POINT')}|"></b>
+                    <span class="extra" th:text="|多 ¥${#numbers.formatDecimal(row.extra(),1,'COMMA',2,'POINT')}|"></span>
+                </div>
+            </div>
+            <div class="section-head ov-actions">
+                <small th:text="${c.period() + (a.alerts().isEmpty() ? '' : ' · ' + a.alerts().size() + ' 项明显增加')}"></small>
+                <small th:text="${spending.month().expensesReopened() ? '支出已重开 · 暂估' : spending.month().expensesOpen() ? '支出未提交 · 暂估' : '本月支出已提交'}"></small>
+            </div>
+        </section>
+    </div>
+    <dialog class="management-dialog coverage-popup" id="coverage-choice" aria-labelledby="choice-title">
+        <header class="section-head"><h2 id="choice-title">家庭现金储备设置</h2>
+            <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+        <form method="post" th:action="@{/overview/cash-coverage}" id="coverage-form"
+              th:attr="data-months=${coverage.history().size()},data-cash=${cashAssets.recorded() and !cashAssets.lines().isEmpty() and !cashAssets.awaitingBalance() ? cashAssets.total().movePointRight(2).toBigIntegerExact().toString() : ''}">
+            <input type="hidden" name="revision" th:value="${coverage.revision()}">
+            <input type="hidden" name="fingerprint" th:value="${coverage.fingerprint()}">
+            <input type="hidden" name="month" th:value="${month}">
+            <div class="coverage-list">
+                <label>应急金预留（月）<input required type="number" min="1" max="120" step="1" name="months" th:value="${reserveMonths}"></label>
+                <div class="actions reserve-choices"><button class="secondary" type="button" th:each="v : ${#strings.arraySplit('3,6,12,24', ',')}" th:attr="data-reserve=${v}" th:text="|${v} 个月|"></button></div>
+                <p>勾选家里每月必须支付的项目。全家共用，各月保障月数按当前选择估算。全选时自动包含新增项目。</p>
+                <div class="section-head"><button class="text-button" type="button" id="coverage-all">全选</button>
+                    <small th:text="|前三个月 · 已提交 ${coverage.history().size()} 个月的月均值|"></small></div>
+                <th:block th:replace="~{lite/overview-coverage :: options(${coverage.visible()})}"></th:block>
+                <details th:unless="${coverage.archived().isEmpty()}">
+                    <summary>其他月份的项目</summary>
+                    <th:block th:replace="~{lite/overview-coverage :: options(${coverage.archived()})}"></th:block>
+                </details>
+            </div>
+            <div>
+                <div class="coverage-preview section-head" aria-live="polite"><span id="coverage-avg"></span><strong id="coverage-result"></strong></div>
+                <p id="coverage-error" role="alert"></p>
+                <div class="actions"><button type="button" class="secondary" data-close-dialog>取消</button>
+                    <button type="submit" class="primary">保存设置</button></div>
+            </div>
+        </form>
+    </dialog>
+    <dialog class="management-dialog coverage-popup" id="coverage-calc" aria-labelledby="calc-title">
+        <header class="section-head"><h2 id="calc-title">现金能用多久</h2>
+            <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+        <div class="management-dialog-body">
+            <div class="coverage-preview">
+                <strong th:text="${coverage.duration()!=null ? '约 ' + coverage.duration() + ' 个月' : coverage.reason()}"></strong>
+                <small th:text="${coverage.cashNote()}"></small>
+                <div th:if="${coverage.duration()!=null}" th:text="|现金 ¥${#numbers.formatDecimal(cashAssets.total(),1,'COMMA',2,'POINT')} ÷ 月均支出 ¥${#numbers.formatDecimal(coverage.average(),1,'COMMA',2,'POINT')}|"></div>
+            </div>
+            <div class="coverage-preview" th:if="${reserve!=null}">
+                <div th:text="|应急储备目标 = ¥${#numbers.formatDecimal(coverage.average(),1,'COMMA',2,'POINT')} × ${reserveMonths} 个月 = ¥${#numbers.formatDecimal(reserve.target(),1,'COMMA',2,'POINT')}|"></div>
+                <div th:text="|${reserve.shortfall()?'储备缺口':'可用资金'} ¥${#numbers.formatDecimal(reserve.left().abs(),1,'COMMA',2,'POINT')} · 不动用应急金可维持 ${reserve.freeMonths()} 个月|"></div>
+                <small>全部现金包含应急金。可用资金是现金资产扣除预留应急金后的余额。预留仅供估算，不冻结资金，也不另扣账单。</small>
+            </div>
+            <div class="section-head"><b th:text="${coverage.scope()}"></b><button type="button" class="text-button" data-open-dialog="coverage-choice">选择支出项目 ›</button></div>
+            <div class="section-head coverage-month" th:each="m : ${coverage.history()}"><span th:text="${m.month()}"></span><b th:text="|¥${#numbers.formatDecimal(m.amount(),1,'COMMA',2,'POINT')}|"></b></div>
+            <p th:text="|假设没有新收入，按 ${coverage.period()} 已提交的 ${coverage.history().size()} 个月估算，未提交或已重开的月份不参与。|"></p>
+            <button class="text-button" type="button" data-open-dialog="cash-details">查看现金账户 ›</button>
+        </div>
+    </dialog>
+    <dialog class="management-dialog coverage-popup" id="expense-compare" aria-labelledby="compare-title"
+            th:with="a=${coverage.comparison()},rule=${a.rule()},defaults=${a.defaults()}">
+        <header class="section-head"><h2 id="compare-title" th:text="|${month.monthValue} 月支出对比|"></h2>
+            <button type="button" class="secondary" id="compare-close" aria-label="关闭">×</button></header>
+        <div class="management-dialog-body" id="compare-results">
+            <div class="coverage-preview section-head">
+                <b th:text="${rule.enabled() ? '多花至少 ' + rule.amountText() + ' 元，且涨幅至少 ' + rule.rateText() + '%' : '提醒已关闭'}"></b>
+                <button type="button" class="text-button" id="edit-alert">设置规则 ›</button>
+            </div>
+            <p>只对比前三个月均有确认金额、平均值大于零的预设项目。</p>
+            <b th:if="${a.reason()!=null}" th:text="${a.reason()}"></b>
+            <section class="coverage-graph" th:each="r : ${a.alerts()}">
+                <div class="section-head"><b th:text="${r.name()}"></b>
+                    <span class="extra" th:text="|多 ¥${#numbers.formatDecimal(r.extra(),1,'COMMA',2,'POINT')} · +${r.percent()}%|"></span></div>
+                <div class="coverage-bars">
+                    <div th:each="v : ${r.series()}"><span th:text="|¥${#numbers.formatDecimal(v.amount(),1,'COMMA',2,'POINT')}|"></span>
+                        <i th:style="|height:${r.barHeight(v.amount())}px|"></i><small th:text="|${v.month().monthValue} 月|"></small></div>
+                </div>
+            </section>
+            <small th:if="${rule.enabled()}"><span th:if="${!a.alerts().isEmpty()}" th:text="|已对比 ${a.compared()} 项。|"></span>临时支出、单独登记的还款和跳过的项目不参与比较。</small>
+        </div>
+        <footer class="actions"><button type="button" data-close-dialog class="secondary">关闭</button>
+            <a class="button primary" th:href="@{/expenses(month=${month})}">核对本月支出</a></footer>
+        <form id="alert-rule" method="post" th:action="@{/overview/expense-alert-rule}" hidden
+              th:attr="data-default-amount=${defaults.amountText()},data-default-rate=${defaults.rateText()}">
+            <input type="hidden" name="month" th:value="${month}">
+            <input type="hidden" name="revision" th:value="${rule.revision()}">
+            <div class="management-dialog-body">
+                <div class="section-head">
+                    <b>支出异常提醒</b>
+                    <label class="alert-toggle"><span></span>
+                        <input type="checkbox" role="switch" aria-label="开启支出异常提醒" name="enabled" th:checked="${rule.enabled()}">
+                    </label>
+                </div>
+                <p id="alert-intro"></p>
+                <div class="alert-fields">
+                    <label>至少多花<span><input type="text" inputmode="decimal" name="amount" th:value="${rule.amountText()}"><i>元</i></span></label>
+                    <b>且</b>
+                    <label>涨幅至少<span><input type="text" inputmode="decimal" name="rate" th:value="${rule.rateText()}"><i>%</i></span></label>
+                </div>
+                <p id="alert-invalid" role="alert" hidden>金额和涨幅须大于零，整数最多 16 位，小数最多 2 位。</p>
+                <div id="alert-preview" th:attr="data-example=${coverage.history().size() lt 3}">
+                    <div class="coverage-preview section-head" aria-live="polite">
+                        <div th:if="${coverage.history().size() lt 3}"><b>示例试算</b><small>历史不足，用虚构账单演示。</small></div>
+                        <div th:unless="${coverage.history().size() lt 3}"><b th:text="|${month.monthValue} 月试算|"></b>
+                            <small th:text="|${coverage.period()} 的已提交支出|"></small></div>
+                        <strong id="alert-count"></strong>
+                    </div>
+                    <div class="alert-sample" th:each="row : ${a.candidates()}"
+                         th:attr="data-now=${row.amount().movePointRight(2).toBigIntegerExact().toString()},data-sum=${row.sum().movePointRight(2).toBigIntegerExact().toString()}">
+                        <div><b th:text="${row.name()}"></b><small></small></div><div><span></span><small></small></div>
+                    </div>
+                    <p th:if="${coverage.history().size()==3 and a.candidates().isEmpty()}">暂无可比较的项目，请核对本月及前三个月的支出记录。</p>
+                </div>
+                <small>全家共用。只影响提醒，不改变账单金额或现金保障月数。</small>
+            </div>
+            <div id="alert-error" role="alert" hidden><span></span>
+                <button class="text-button" id="alert-reload" type="button">重新加载</button>
+            </div>
+            <footer class="actions">
+                <button type="button" class="text-button" id="alert-default">恢复默认</button>
+                <button type="button" class="secondary" id="alert-cancel">取消</button>
+                <button type="submit" class="primary">保存规则</button>
+            </footer>
+        </form>
+    </dialog>
+</th:block>
+<th:block th:fragment="options(choices)">
+    <label class="coverage-option" th:each="entry : ${choices}">
+        <input type="checkbox" th:name="${entry.field()}" th:value="${entry.value()}" th:checked="${entry.selected()}"
+               th:attr="data-cents=${entry.total().movePointRight(2).toBigIntegerExact().toString()}">
+        <span th:text="${entry.name()}"></span>
+        <b th:text="${entry.average()==null ? '—' : '¥' + #numbers.formatDecimal(entry.average(),1,'COMMA',2,'POINT')}"></b>
+    </label>
+</th:block>
+</html>

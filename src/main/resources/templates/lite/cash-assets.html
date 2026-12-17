@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<body>
+<section class="card cash-metric" th:fragment="card">
+    <h2>现金资产 <small id="cash-estimate" th:hidden="${!cashAssets.estimated()}">暂估</small></h2>
+    <strong id="cash-total" th:text="${cashAssets.awaitingBalance() ? '待核对' : cashAssets.recorded() ? '¥' + #numbers.formatDecimal(cashAssets.total(),1,'COMMA',2,'POINT') : '未记录'}"></strong>
+    <small>可直接提现、转账或消费的余额</small>
+    <button class="text-button" type="button" data-open-dialog="cash-details">查看金额明细 ›</button>
+</section>
+<dialog class="management-dialog cash-dialog" id="cash-details" aria-labelledby="cash-title" th:fragment="details">
+    <header class="section-head">
+        <div><h2 id="cash-title">现金资产明细</h2><p class="muted" th:text="${'账期 ' + month}"></p></div>
+        <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button>
+    </header>
+    <div class="management-dialog-body">
+        <p id="cash-empty" class="muted" th:hidden="${!cashAssets.lines().isEmpty()}"
+           th:text="${cashAssets.recorded() ? '没有计入现金资产的账户。' : '这个账期提交时还未记录现金资产归类。'}"></p>
+        <table id="cash-table" th:hidden="${cashAssets.lines().isEmpty()}">
+            <thead><tr><th scope="col">计入账户</th><th scope="col">余额依据</th><th scope="col">金额</th></tr></thead>
+            <tbody id="cash-lines">
+                <tr th:each="line : ${cashAssets.lines()}">
+                    <td th:text="${line.name()}"></td><td th:text="${line.basis()}"></td>
+                    <td th:text="${line.amount() == null ? '—' : '¥' + #numbers.formatDecimal(line.amount(),1,'COMMA',2,'POINT')}"></td>
+                </tr>
+            </tbody>
+        </table>
+        <p id="cash-review" class="muted" th:hidden="${!cashAssets.recorded() || cashAssets.review() == 0}"
+           th:text="${cashAssets.review() + ' 个资产账户待确认归类，仍计入总资产。'}"></p>
+    </div>
+</dialog>
+<label th:fragment="rule(value)">
+    是否计入现金资产
+    <select name="cashRule">
+        <option value="REVIEW" th:selected="${value == null || value == 'REVIEW'}">待确认</option>
+        <option value="IN" th:selected="${value == 'IN'}">计入</option>
+        <option value="OUT" th:selected="${value == 'OUT'}">不计入</option>
+    </select>
+    <small>可直接提现、转账或消费的余额可以计入。需要变现或取用受限的余额选择「不计入」。</small>
+</label>
+</body>
+</html>

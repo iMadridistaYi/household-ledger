@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org" th:fragment="page(content)">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title + ' · 家庭资产簿'}">家庭资产簿</title>
+    <link rel="stylesheet" th:href="@{/css/lite.css(v=${version})}">
+    <script defer th:src="@{/vendor/chart.umd.min.js}"></script>
+    <script defer th:src="@{/js/lite.js(v=${version})}"></script>
+    <script defer th:src="@{/js/ledger-dialog.js(v=${version})}"></script>
+    <script th:src="@{/js/theme.js(v=${version})}"></script>
+    <link rel="stylesheet" th:href="@{/css/glass.css(v=${version})}">
+    <link th:if="${section == 'overview'}" rel="stylesheet" th:href="@{/css/inventory.css(v=${version})}">
+    <link th:if="${section == 'overview' || section == 'inventory'}" rel="stylesheet" th:href="@{/css/cash-assets.css(v=${version})}">
+    <link th:if="${section == 'overview'}" rel="stylesheet" th:href="@{/css/overview.css(v=${version})}">
+    <link th:if="${section == 'overview'}" rel="stylesheet" th:href="@{/css/coverage.css(v=${version})}">
+    <link th:if="${section == 'accounts'}" rel="stylesheet" th:href="@{/css/account-directory.css(v=${version})}">
+</head>
+<body th:attr="data-preference=${preference}">
+<header class="global-header">
+    <div class="top">
+        <a class="brand" th:href="@{/overview(month=${month})}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/></svg>家庭资产簿</a>
+        <div class="session">
+            <button type="button" id="themeSwitch" class="text-button" aria-label="切换冰川和星夜主题">
+                <span class="ice">冰川</span><span class="night">星夜</span>
+            </button>
+            <span class="session-person" th:text="${familyName + ' · ' + person}">家庭成员</span>
+            <a th:href="@{/profile/password}">密码</a>
+            <form method="post" th:action="@{/logout}"><button class="text-button">退出</button></form>
+            <button class="version-button" type="button" id="versionButton" aria-haspopup="dialog"
+                    th:aria-label="${'v' + version + '，查看更新日志'}" th:text="${'v' + version}">v3.1.0</button>
+        </div>
+    </div>
+    <nav class="tabs" th:classappend="${isAdmin} ? ' with-settings'" aria-label="主导航">
+        <a th:classappend="${section == 'overview'} ? 'active'" th:href="@{/overview(month=${month})}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>家庭总览</a>
+        <a th:classappend="${section == 'income'} ? 'active'" th:href="@{/income(month=${month})}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M6 15l5-6 4 3 5-7m-5 0h5v5"/></svg>收入</a>
+        <a th:classappend="${section == 'expenses'} ? 'active'" th:href="@{/expenses(month=${month})}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg>支出</a>
+        <a th:classappend="${section == 'inventory'} ? 'active'" th:href="@{/inventory(month=${month})}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5m-9 5v8"/></svg>资产盘点</a>
+        <a th:if="${isAdmin}" th:classappend="${isSettings} ? 'active'" th:href="@{/settings/family(month=${month})}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>设置</a>
+    </nav>
+</header>
+<div class="workspace">
+    <nav class="settings-tabs" th:if="${isSettings}" aria-label="设置子导航">
+        <a th:classappend="${section == 'family'} ? 'active'" th:href="@{/settings/family(month=${month})}">家庭管理</a>
+        <a th:classappend="${section == 'accounts'} ? 'active'" th:href="@{/settings/accounts(month=${month})}">账户管理</a>
+        <a th:classappend="${section == 'backup'} ? 'active'" th:href="@{/settings/backup(month=${month})}">备份与恢复</a>
+    </nav>
+    <div class="heading" th:unless="${section == 'accounts'}">
+        <h1 th:text="${title}">家庭总览</h1>
+        <div class="heading-actions" th:if="${!isSettings && section != null}">
+        <form method="get" class="month-picker">
+            <button type="button" class="text-button" data-step="-1" aria-label="上个月">‹</button>
+            <label><input type="month" name="month" th:value="${month}" th:max="${currentMonth}" required></label>
+            <input th:if="${range != null}" type="hidden" name="range" th:value="${range}">
+            <input th:if="${basis != null}" type="hidden" name="basis" th:value="${basis}">
+            <button type="button" class="text-button" data-step="1" aria-label="下个月" th:disabled="${month == currentMonth}">›</button>
+            <noscript><button class="secondary">查看</button></noscript>
+        </form>
+        <button th:if="${section == 'expenses' && spending.month().expensesOpen()}"
+                type="button" class="secondary" id="expManage" aria-haspopup="dialog" aria-controls="expManager">支出项目设置</button>
+        </div>
+    </div>
+    <p class="notice success" role="status" th:if="${success}" th:text="${success}"></p>
+    <p class="notice problem" role="alert" th:if="${problem}" th:text="${problem}"></p>
+    <main th:replace="${content}"></main>
+    <footer class="muted"><small>家庭资产簿 · AGPL-3.0-only ·
+        <a href="https://github.com/iMadridistaYi/household-ledger" target="_blank" rel="noopener noreferrer nofollow">获取源代码（GitHub）</a>
+    </small></footer>
+</div>
+<dialog id="releaseDialog" class="release-dialog" aria-labelledby="releaseTitle">
+    <div class="release-heading">
+        <div><h2 id="releaseTitle">更新日志</h2><p th:text="${'当前版本 v' + version}">当前版本 v3.1.0</p></div>
+        <form method="dialog"><button type="submit" class="secondary" aria-label="关闭更新日志" autofocus>×</button></form>
+    </div>
+    <section class="release-timeline" aria-label="版本记录">
+        <h3>v3.6.1 · 家庭协作与收入</h3><p>年终奖按到账月统计。支持多人核对、草稿保护和收支明细。</p>
+        <h3>v3.6.0 · 家庭资产规划</h3><p>设置年度净资产增长目标，试算应急金和可用资金，查看家庭资产健康度。</p>
+        <h3>v3.5.1 · 自定义支出提醒</h3>
+        <p>在家庭总览的支出对比中设置多花金额和涨幅，保存前可试算。全家共用，关闭后保留原设置。</p>
+        <h3>v3.5.0 · 现金保障与支出提醒</h3>
+        <p>家庭总览可选择必要开销，估算现金能用多久，并对比近三个月找出明显增加的支出。全家共享选择，原账单不变。</p>
+        <h3>v3.4.2 · 借款账户删除</h3>
+        <p>管理员可删除没有还款或盘点记录的借款，包括已停用的账户。删除前自动备份，已有历史记录的借款会保留。</p>
+        <h3>v3.4.1 · 借款统计</h3>
+        <p>借款偿还进度从停用当月起排除已停用账户，保留停用前的历史统计。</p>
+        <h3>v3.4.0 · 家庭总览</h3>
+        <p>增加储蓄率、借款偿还进度、年度净资产增长和收支盘点日历。提交盘点后可对比各账户余额变动。</p>
+        <h3>v3.3.3 · 家庭支出最近确认</h3>
+        <p>支出清单显示每项最近确认的成员和北京时间。标记未发生也会显示操作人，提交和重开保留原记录。</p>
+        <h3>v3.3.2 · 最近核对</h3>
+        <p>资产盘点显示每个账户最近一次核对的成员和北京时间。批量沿用记录本次确认人，提交和重开保留原记录。旧记录缺少的信息不补填。</p>
+        <h3>v3.3.1 · 家庭共同盘点</h3>
+        <p><span>优化</span>同一家人都可核对全部账户，填写余额、备注或批量沿用上月余额，账户归属不变。</p>
+        <h3>v3.3.0 · 家庭总览</h3>
+        <p>从总览进入盘点，提交后自动返回并显示净资产变动。资产分布可以按账户或类型查看，全年收支按月份核对。</p>
+        <h3>v3.2.11 · 收支与盘点核对</h3>
+        <p>年度结余按已核对月份汇总。总览展示相邻盘点的净资产变动、重开草稿差额和暂估余额来源。</p>
+        <h3>v3.2.10 · 家庭总览</h3>
+        <p><span>调整</span>月度收支和净结余卡片移回家庭总览，点击净结余查看逐月明细。</p>
+        <h3>v3.2.9 · 收支卡片移至收入页</h3>
+        <p><span>优化</span>收入页顶部展示本月和本年累计收支及净结余，并可展开逐月明细。</p>
+        <h3>v3.2.8 · 家庭收支总览</h3>
+        <p><span>新功能</span>总览可查看每月收支净结余和本年累计，收入分析移到工资表上方。</p>
+        <p><span>优化</span>年度收入表支持全家合计，工资和年终奖统一录入，盘点表标注现金资产。</p>
+        <h3>v3.2.7 · 负债汇总</h3>
+        <p><span>修复</span>总览计入待核对的已知欠款，账户分组完整显示归属姓名。</p>
+        <h3>v3.2.6 · 账户统一保存</h3>
+        <p><span>优化</span>账户资料和现金资产归类一起保存。</p>
+        <h3>v3.2.5 · 现金资产标签</h3>
+        <p><span>优化</span>账户列表直接显示现金资产归类。</p>
+        <h3>v3.2.4 · 登录保持</h3>
+        <p><span>优化</span>同一浏览器在应用更新或重启后可恢复登录。</p>
+        <h3>v3.2.3 · 现金资产</h3>
+        <p><span>新功能</span>家庭总览和资产盘点显示可直接取用的账户余额，账户管理可调整统计范围。</p>
+        <h3>v3.2.2 · 资产盘点分类清单</h3>
+        <p><span>优化</span>按账户类型查看待核对数量，回车确认后在清单中继续录入。</p>
+        <h3>v3.2.1 · 账户分组总览</h3>
+        <p><span>优化</span>账户按类型分组，同排卡片对齐，支持归属筛选以及切换卡片视图。</p>
+        <h3>v3.2.0 · 借款还款</h3>
+        <p><span>新功能</span>支出还款与借款余额和明细同步，盘点用加减号区分资产和负债。</p>
+        <h3>v3.1.5 · 管理页面</h3>
+        <p><span>优化</span>成员和账户用卡片展示，支出预设集中在页首入口，支持连续编辑。</p>
+        <h3>v3.1.4 · 余额计算器</h3>
+        <p><span>新功能</span>资产盘点可用计算器算出余额，回填后按原流程确认。</p>
+        <h3>v3.1.3 · 操作列留白</h3>
+        <p><span>优化</span>调整表格和资产盘点的操作区域，让编辑、确认和下载入口更易辨认。</p>
+        <h3>v3.1.2 · 卡片对齐</h3>
+        <p><span>优化</span>并排卡片同一行对齐，窄屏按内容排布。</p>
+        <h3>v3.1.1 · 登录修复</h3>
+        <p><span>修复</span>登录页面过期时提示重新登录，并自动刷新表单。</p>
+        <h3>v3.1.0 · 月末核对</h3>
+        <p><span>外观</span>冰川与星夜随时切换，跟随本机设置。</p>
+        <p><span>收入</span>支持代录、年度奖金、个人 Excel 模板和家庭收入占比。</p>
+        <p><span>支出</span>固定项目预填，信用卡账单每月集中核对。</p>
+        <p><span>盘点</span>逐行回车确认，支持批量沿用余额和资产双趋势。</p>
+        <h3>v3.0.0 · 首版</h3>
+        <p><span>新功能</span>独立家庭账本，支持月度资产盘点、成员收入和支出确认。</p>
+        <p><span>新功能</span>统一管理家庭成员、账户与备份恢复。</p>
+        <p><span>新功能</span>可设置备份时刻和保留份数，支持跨环境恢复。</p>
+    </section>
+</dialog>
+</body>
+</html>

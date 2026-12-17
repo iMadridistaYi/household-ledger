@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:fragment="context(revision)">
+    <input type="hidden" name="month" th:value="${month}">
+    <input type="hidden" name="revision" th:value="${revision}">
+</th:block>
+<label th:fragment="category(selected)">支出类型
+    <select name="category"><option value="">未分类</option>
+        <option th:each="type : ${spending.categories()}" th:value="${type.id()}" th:text="${type.name()}" th:selected="${type.id() == selected}"></option>
+    </select>
+</label>
+<form th:fragment="fixed(item)" method="post" th:action="@{/expenses/template}" class="fields">
+    <th:block th:replace="~{lite/fields :: context(${spending.month().revision()})}"></th:block>
+    <input th:if="${item != null}" type="hidden" name="id" th:value="${item.id()}">
+    <label>名称 <input name="name" required maxlength="80" th:value="${item == null ? '' : item.name()}"></label>
+    <th:block th:replace="~{lite/fields :: category(${item == null ? null : item.categoryId()})}"></th:block>
+    <label>参考金额（元） <input name="amount" type="number" min="0" step="0.01" required th:value="${item == null ? null : item.amount()}"></label>
+    <label>周期 <select name="cycle">
+        <option value="MONTHLY" th:selected="${item == null || item.cycle() == 'MONTHLY'}">每月</option>
+        <option value="QUARTERLY" th:selected="${item != null && item.cycle() == 'QUARTERLY'}">每季度</option>
+        <option value="YEARLY" th:selected="${item != null && item.cycle() == 'YEARLY'}">每年</option>
+        <option value="CUSTOM" th:selected="${item != null && item.cycle() == 'CUSTOM'}">自选月份</option>
+    </select></label>
+    <label>自选月份 <input name="custom" maxlength="35" placeholder="如 1,4,7,10" th:value="${item == null ? '' : item.customMonths()}"></label>
+    <label class="check"><input type="checkbox" name="enabled" value="true" th:checked="${item == null || item.enabled()}">从当前月份启用</label>
+    <button class="primary">保存固定支出</button>
+</form>
+<div th:fragment="confirmation(checked,entry)" class="inv-record" role="status"
+     th:with="known=${checked and entry != null and entry.confirmedBy() != null and entry.confirmedAt() != null}">
+    <div class="inv-stamp">
+        <span class="pill" th:classappend="${checked} ? 'done'">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path class="inv-tick" d="m4 12 5 5L20 6"/>
+                <g class="inv-clock"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></g>
+            </svg><span th:text="${checked ? '已核对' : '待核对'}"></span>
+        </span>
+        <b class="inv-checker" th:text="${known ? names[entry.confirmedBy()] : ''}"></b>
+    </div>
+    <small class="inv-checked-at" th:text="${known ? entry.confirmationTime() : (checked ? '核对人和时间未记录' : '')}"></small>
+</div>
+</body>
+</html>

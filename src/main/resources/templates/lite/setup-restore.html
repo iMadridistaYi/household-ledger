@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>恢复账本 · 家庭资产簿</title><link rel="stylesheet" th:href="@{/css/lite.css}">    <script th:src="@{/js/theme.js(v=${version})}"></script>
+    <link rel="stylesheet" th:href="@{/css/glass.css(v=${version})}">
+</head>
+<body><main class="workspace mode"><button type="button" id="themeSwitch" class="text-button" aria-label="切换冰川和星夜主题">
+                <span class="ice">冰川</span><span class="night">星夜</span>
+            </button>
+    <section class="card">
+        <h1>从新版备份恢复</h1>
+        <p class="notice problem" th:if="${problem}" th:text="${problem}"></p>
+        <form method="post" enctype="multipart/form-data" th:action="@{/setup/restore/preview}" class="fields">
+            <p class="muted">口令由部署者在本机生成，见项目目录 .env 中的 HOUSEHOLD_SETUP_TOKEN。请勿使用银行密码。</p>
+        <label>部署设置口令 <input type="password" name="token" autocomplete="off" required></label>
+            <label>新版备份文件 <input type="file" name="file" accept=".zip" required></label>
+            <button class="secondary">预览备份</button>
+        </form>
+        <th:block th:if="${preview != null}">
+            <th:block th:replace="~{lite/restore-preview :: summary(${preview.manifest()})}"></th:block>
+            <form method="post" th:action="@{/setup/restore/apply}" class="fields">
+                <label>部署设置口令 <input type="password" name="token" autocomplete="off" required></label>
+                <label>恢复后管理员密码 <input type="password" name="password" minlength="10" autocomplete="new-password" required></label>
+                <button class="primary">确认恢复</button>
+            </form>
+        </th:block>
+        <a th:href="@{/setup}">返回创建家庭</a>
+    </section>
+</main></body>
+</html>

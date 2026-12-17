@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org" th:replace="~{lite/shell :: page(~{::main})}">
+<main>
+        <section class="card">
+            <div class="section-head"><div><h2>备份记录</h2><p class="muted" th:text="${'下次备份：' + next}"></p></div>
+                <div class="actions">
+                <button class="secondary" type="button" data-open-dialog="backup-policy">自动备份设置</button>
+                <button class="secondary" type="button" data-open-dialog="backup-restore">恢复备份</button>
+                <form method="post" th:action="@{/settings/backup/now}">
+                    <input type="hidden" name="month" th:value="${month}"><button class="primary">立即备份</button>
+                </form>
+                </div>
+            </div>
+            <p class="muted" th:if="${runs.isEmpty()}">暂无备份记录。</p>
+            <table class="backup-table" th:unless="${runs.isEmpty()}">
+                <thead><tr><th>执行时间</th><th>来源</th><th>状态</th><th class="table-action">文件</th></tr></thead>
+                <tbody><tr th:each="run : ${runs}">
+                    <td th:text="${run.completed() == null ? '—' : #temporals.format(run.completed(),'yyyy-MM-dd HH:mm',policy.zone())}"></td>
+                    <td th:switch="${run.kind()}"><span th:case="'AUTO'">自动</span><span th:case="'MANUAL'">手动</span><span th:case="'PRE_RESTORE'">恢复前</span><span th:case="'PRE_DELETE'">删除借款前</span><span th:case="*">清理</span></td>
+                    <td><span th:switch="${run.state()}"><span th:case="'SUCCESS'">成功</span><span th:case="'FAILED'">失败</span><span th:case="'CLEANED'">已清理</span><span th:case="'MISSED'">已错过</span><span th:case="*">执行中</span></span>
+                        <small th:if="${run.note() != null}" th:text="${run.note()}"></small></td>
+                    <td class="table-action"><a th:if="${run.state() == 'SUCCESS' && run.digest() != null}" th:href="@{/settings/backup/download/{id}(id=${run.id()})}">下载</a></td>
+                </tr></tbody>
+            </table>
+        </section>
+        <dialog class="management-dialog" id="backup-policy" aria-labelledby="backup-policy-title" th:attr="data-show-dialog=${openBackupPolicy == true ? 'true' : null}">
+            <header class="section-head"><h2 id="backup-policy-title">自动备份与清理</h2>
+                <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button>
+            </header>
+            <div class="management-dialog-body">
+            <p class="notice problem" role="alert" th:if="${openBackupPolicy == true && problem != null}" th:text="${problem}"></p>
+            <p class="muted" th:text="${'下次备份：' + next}"></p>
+            <form method="post" th:action="@{/settings/backup/policy}" class="fields">
+                <input type="hidden" name="month" th:value="${month}">
+                <label class="check"><input type="checkbox" name="enabled" value="true" th:checked="${policy.enabled()}">启用自动备份</label>
+                <label>周期 <select name="cycle"><option value="DAILY" th:selected="${policy.cycle() == 'DAILY'}">每天</option><option value="WEEKLY" th:selected="${policy.cycle() == 'WEEKLY'}">每周</option><option value="MONTHLY" th:selected="${policy.cycle() == 'MONTHLY'}">每月</option></select></label>
+                <label>执行日期 <input name="days" maxlength="100" placeholder="每周填 1–7，每月填 1–31，逗号分隔" th:value="${policy.days()}"></label>
+                <label>备份时间 <input name="times" maxlength="150" placeholder="02:30,19:00" th:value="${policy.times()}" required></label>
+                <label>时区 <input name="zone" maxlength="80" th:value="${policy.zone()}" required></label>
+                <label>保留最近备份份数 <input type="number" name="retention" min="1" max="1000" th:value="${policy.retention()}" required></label>
+                <div class="actions mg-form-wide"><button type="button" class="secondary" data-close-dialog>取消</button><button class="primary">保存排程</button></div>
+            </form>
+            <p class="muted">手动、自动、删除借款前和恢复前备份统一计数。每天 03:00 及备份成功后清理更早的备份文件。</p>
+            </div>
+        </dialog>
+    <dialog class="management-dialog" id="backup-restore" aria-labelledby="backup-restore-title"
+            th:attr="data-show-dialog=${openBackupRestore == true || (preview != null && openBackupPolicy != true) ? 'true' : null}">
+        <header class="section-head"><h2 id="backup-restore-title">恢复新版备份</h2><button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+        <div class="management-dialog-body">
+        <p class="notice problem" role="alert" th:if="${problem != null && openBackupPolicy != true}" th:text="${problem}"></p>
+        <form method="post" enctype="multipart/form-data" th:action="@{/settings/backup/preview}" class="compact">
+            <input type="hidden" name="month" th:value="${month}">
+            <label>备份文件 <input type="file" name="file" accept=".zip" required></label>
+            <button class="secondary">预览备份</button>
+        </form>
+        <th:block th:if="${preview != null}">
+            <th:block th:replace="~{lite/restore-preview :: summary(${preview.manifest()})}"></th:block>
+            <p class="muted">恢复前会备份当前账本，再整本替换。恢复后请用备份里的管理者登录名和新密码登录。</p>
+            <form method="post" th:action="@{/settings/backup/restore}" class="fields">
+                <input type="hidden" name="month" th:value="${month}">
+                <label>当前管理员密码 <input type="password" name="currentPassword" autocomplete="current-password" required></label>
+                <label>恢复后管理员密码 <input type="password" name="password" minlength="10" autocomplete="new-password" required></label>
+                <label>请输入「替换账本」 <input name="confirmation" required></label>
+                <button class="primary">确认恢复</button>
+            </form>
+        </th:block>
+        </div>
+    </dialog>
+</main>
+</html>

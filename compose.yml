@@ -1,0 +1,40 @@
+name: household-ledger-community
+services:
+  app:
+    build: .
+    environment:
+      HOUSEHOLD_DB_HOST: db
+      HOUSEHOLD_ONLINE_GOLD: "${HOUSEHOLD_ONLINE_GOLD:-false}"
+      HOUSEHOLD_DB_PASSWORD: ${HOUSEHOLD_DB_PASSWORD:?Set HOUSEHOLD_DB_PASSWORD}
+      HOUSEHOLD_SETUP_TOKEN: ${HOUSEHOLD_SETUP_TOKEN:?Set HOUSEHOLD_SETUP_TOKEN of at least 16 characters}
+      HOUSEHOLD_BACKUP_DIR: /data/backups
+    ports:
+      - "${HOUSEHOLD_BIND:-127.0.0.1}:${HOUSEHOLD_PORT:-21884}:8080"
+    volumes:
+      - household-backups:/data/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: household
+      MYSQL_USER: household
+      MYSQL_PASSWORD: ${HOUSEHOLD_DB_PASSWORD:?Set HOUSEHOLD_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${HOUSEHOLD_DB_ROOT_PASSWORD:?Set HOUSEHOLD_DB_ROOT_PASSWORD}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    volumes:
+      - household-db:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h127.0.0.1 -u"$$MYSQL_USER" household -e 'SELECT 1' >/dev/null
+      interval: 5s
+      timeout: 4s
+      retries: 25
+    restart: unless-stopped
+volumes:
+  household-db:
+  household-backups:

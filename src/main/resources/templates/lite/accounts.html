@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org" th:replace="~{lite/shell :: page(~{::main})}">
+<main id="account-settings" class="managed-page">
+    <script defer th:src="@{/js/management.js(v=${version})}"></script>
+    <script defer th:src="@{/js/account-directory.js(v=${version})}"></script>
+    <div class="section-head">
+        <div><h1>账户管理</h1><p class="muted" th:text="${accounts.size() + ' 个账户'}"></p></div>
+        <div class="actions">
+            <a th:href="@{/inventory(month=${month})}">去月末盘点</a>
+            <button th:if="${state.assetsOpen()}" type="button" class="primary" data-open-dialog="account-add">＋ 新增账户</button>
+        </div>
+    </div>
+    <section class="card ad-filter" aria-label="账户筛选">
+        <div class="ad-toolbar">
+            <div class="ad-tools">
+                <div class="ad-search"><input type="search" id="mg-account-search" aria-label="搜索账户名称" placeholder="搜索账户名称"></div>
+                <form method="get" th:action="@{/settings/accounts}" class="compact">
+                    <label>档案生效月 <input type="month" name="month" th:value="${month}" th:max="${currentMonth}" required></label>
+                    <button class="secondary">切换月份</button>
+                </form>
+                <label>归属 <select id="ad-owner">
+                    <option value="">全部归属</option><option value="shared">共同</option>
+                    <option th:each="person : ${members}" th:value="${person.id}" th:text="${person.displayName}"></option>
+                </select></label>
+                <button class="text-button" type="button" id="ad-clear" hidden>清除筛选</button>
+            </div>
+            <div class="ad-view" aria-label="显示方式">
+                <button type="button" class="secondary" data-view="groups" aria-pressed="true">分组总览</button>
+                <button type="button" class="secondary" data-view="cards" aria-pressed="false">卡片</button>
+            </div>
+        </div>
+        <div class="ad-tabs" aria-label="账户分类"></div>
+    </section>
+    <p th:unless="${state.assetsOpen()}" class="muted">所选月份已提交，重开盘点后可修改该月的账户。</p>
+    <p id="management-message" role="status"></p>
+    <div class="ad-result-bar">
+        <span class="muted ad-count" id="ad-count" aria-live="polite"></span>
+        <button type="button" class="text-button ad-focus-toggle" id="ad-fold" hidden>收起全部分组</button>
+    </div>
+    <section class="ad-groups" id="ad-groups" aria-label="分组总览" hidden></section>
+    <section id="management-list" class="management-cards" aria-label="家庭账户">
+        <th:block th:each="a : ${accounts}"
+                  th:with="deletion=${loanDeletions[a.id()]},inactive=${a.inactiveMonth() != null && !a.inactiveMonth().isAfter(state.monthStart())},editable=${state.assetsOpen() && !a.firstMonth().isAfter(state.monthStart()) && !inactive}">
+        <article class="card mg-card"
+                 th:attr="data-account-id=${a.id()},data-account-name=${a.name()},data-kind=${a.kind()},data-owner=${a.ownerId() ?: 'shared'}">
+            <div class="mg-identity"><span class="mg-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-6 5h3"/></svg></span>
+                <div><h3 th:text="${a.name()}"></h3>
+                    <div class="ad-account-meta">
+                        <small data-account-type th:text="${kindNames[a.kind()]}"></small>
+                        <small class="ad-cash-tag" th:unless="${T(com.family.finance.service.lite.LiteInventoryService.Kind).valueOf(a.kind()).debt()}"
+                               th:attr="data-cash-rule=${a.cashRule() ?: 'REVIEW'}"
+                               th:text="${a.cashRule() == 'IN' ? '计入现金资产' : a.cashRule() == 'OUT' ? '不计入现金资产' : '现金资产待确认'}"></small>
+                    </div>
+                </div>
+            </div>
+            <p><span class="mg-badge" data-owner-name th:text="${a.ownerId() == null ? '共同' : names[a.ownerId()]}"></span>
+                <small th:with="start=${#temporals.format(a.firstMonth(),'yyyy-MM')}" th:attr="data-effective=${start}" th:text="${'生效于 ' + start}"></small></p>
+            <small th:if="${a.inactiveMonth() != null}" th:with="end=${#temporals.format(a.inactiveMonth(),'yyyy-MM')}"
+                   th:attr="data-inactive=${end}" th:text="${'停用月份 ' + end}"></small>
+            <p th:if="${loanBalances[a.id()] != null}" class="muted">
+                <span>欠款对象 <span data-creditor th:text="${a.counterparty() ?: '—'}"></span></span><br>
+                剩余本金 <strong data-loan-balance th:text="${'¥' + #numbers.formatDecimal(loanBalances[a.id()],1,'COMMA',2,'POINT')}"></strong>
+            </p>
+            <div class="mg-card-footer">
+                <span class="mg-badge" data-status th:classappend="${inactive || a.firstMonth().isAfter(state.monthStart()) ? '' : 'mg-active'}"
+                    th:text="${inactive ? '已停用' : (a.firstMonth().isAfter(state.monthStart()) ? '未生效' : '使用中')}"></span>
+                <small th:if="${deletion != null}" class="ad-loan-id" th:text="${'编号 #' + a.id()}"></small>
+                <button type="button" class="secondary" th:if="${editable}" th:attr="data-open-dialog=${'account-' + a.id()}">编辑账户</button>
+                <button type="button" class="secondary" th:if="${loanBalances[a.id()] != null}"
+                        th:attr="data-open-dialog=${'loan-history-' + a.id()}">还款明细</button>
+                <button type="button" class="ad-delete" th:if="${deletion != null}"
+                        th:attr="data-open-dialog=${'delete-loan-' + a.id()}">删除借款账户</button>
+            </div>
+        </article>
+            <dialog class="management-dialog ad-delete-dialog" th:if="${deletion != null}"
+                    th:id="${'delete-loan-' + a.id()}" th:attr="aria-labelledby=${'delete-title-' + a.id()}">
+                <header class="section-head">
+                    <div><h2 th:id="${'delete-title-' + a.id()}" th:text="${deletion.reason() == null ? '删除这笔借款？' : '暂不能删除'}"></h2>
+                        <small th:text="${'借款账户 #' + a.id()}"></small></div>
+                    <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button>
+                </header>
+                <div class="management-dialog-body">
+                    <dl class="ad-meta">
+                        <div><dt>账户名称</dt><dd th:text="${a.name()}"></dd></div>
+                        <div><dt>欠款对象</dt><dd th:text="${a.counterparty() ?: '—'}"></dd></div>
+                        <div><dt>归属</dt><dd th:text="${a.ownerId() == null ? '共同' : names[a.ownerId()]}"></dd></div>
+                        <div><dt>生效月份</dt><dd th:text="${#temporals.format(a.firstMonth(),'yyyy-MM')}"></dd></div>
+                        <div><dt>状态</dt><dd th:text="${inactive ? '已停用' : (a.firstMonth().isAfter(state.monthStart()) ? '未生效' : '使用中')}"></dd></div>
+                        <div><dt th:text="${month + ' 剩余本金'}"></dt>
+                            <dd th:text="${loanBalances[a.id()] == null ? '—' : '¥' + #numbers.formatDecimal(loanBalances[a.id()],1,'COMMA',2,'POINT')}"></dd></div>
+                    </dl>
+                    <div th:if="${deletion.reason() != null}">
+                        <p th:text="${deletion.reason()}"></p>
+                        <p class="muted" th:if="${editable}">如不再使用，可在「编辑账户」中选择「从所选月停用」。</p>
+                        <div class="actions ad-list-actions"><button type="button" class="secondary" data-close-dialog>返回</button></div>
+                    </div>
+                    <form th:unless="${deletion.reason() != null}" method="post" th:action="@{/settings/accounts/delete-loan}"
+                          data-managed-form data-success="已备份并删除所选借款账户。">
+                        <th:block th:replace="~{lite/fields :: context(${state.revision()})}"></th:block>
+                        <input type="hidden" name="id" th:value="${a.id()}">
+                        <input type="hidden" name="fingerprint" th:value="${deletion.fingerprint()}">
+                        <p>将永久删除这笔借款的档案和本金登记，其他同名借款不受影响。</p>
+                        <p class="muted">系统会先备份整个账本。备份失败时不会删除。恢复备份会覆盖整个账本。</p>
+                        <p class="notice problem" role="alert" hidden></p>
+                        <div class="actions ad-list-actions">
+                            <button type="button" class="secondary" data-close-dialog>取消</button>
+                            <button type="submit" class="ad-confirm-delete">确认删除</button>
+                        </div>
+                    </form>
+                </div>
+            </dialog>
+            <dialog th:if="${loanBalances[a.id()] != null}" class="management-dialog loan-history"
+                    th:id="${'loan-history-' + a.id()}" th:attr="aria-labelledby=${'loan-history-title-' + a.id()}">
+                <header class="section-head"><div><h2 th:id="${'loan-history-title-' + a.id()}">还款明细</h2>
+                    <p class="muted" th:text="${a.name() + ' · ' + (a.counterparty() ?: '借款')}"></p></div>
+                    <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+                <div class="management-dialog-body">
+                    <p class="muted" th:text="${'截至 ' + month + ' 剩余本金 ¥' + #numbers.formatDecimal(loanBalances[a.id()],1,'COMMA',2,'POINT')}"></p>
+                    <p class="muted" th:if="${loanHistory[a.id()] == null}">还没有还款记录。</p>
+                    <table th:if="${loanHistory[a.id()] != null}">
+                        <thead><tr><th>还款日</th><th>实付</th><th>本金</th><th>利息</th><th>备注</th><th>状态</th></tr></thead>
+                        <tbody><tr th:each="p : ${loanHistory[a.id()]}">
+                            <td th:text="${p.paidOn()}"></td><td th:text="${#numbers.formatDecimal(p.total(),1,'COMMA',2,'POINT')}"></td>
+                            <td th:text="${#numbers.formatDecimal(p.principal(),1,'COMMA',2,'POINT')}"></td>
+                            <td th:text="${#numbers.formatDecimal(p.interest(),1,'COMMA',2,'POINT')}"></td>
+                            <td th:text="${p.note() ?: '—'}"></td><td th:text="${p.revoked() ? '已撤销' : '已入账'}"></td>
+                        </tr></tbody>
+                    </table>
+                    <p class="muted">如需撤销，请到该笔还款所在月份的支出清单处理。</p>
+                </div>
+            </dialog>
+            <dialog th:if="${editable}" class="management-dialog" th:id="${'account-' + a.id()}" th:attr="aria-labelledby=${'account-title-' + a.id()}">
+                <header class="section-head"><div><h2 th:id="${'account-title-' + a.id()}">编辑账户</h2><p class="muted" th:text="${'档案生效月 ' + month}"></p></div>
+                    <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+                <div class="management-dialog-body">
+                    <th:block th:replace="~{lite/account-fields :: form(${a})}"></th:block>
+                    <form method="post" th:action="@{/settings/accounts/deactivate}" class="mg-state" data-managed-form>
+                        <th:block th:replace="~{lite/fields :: context(${state.revision()})}"></th:block>
+                        <input type="hidden" name="id" th:value="${a.id()}">
+                        <p class="muted">停用从所选月份生效。</p><button class="secondary">从所选月停用</button>
+                        <p class="notice problem" role="alert" hidden></p>
+                    </form>
+                </div>
+            </dialog>
+        </th:block>
+    </section>
+    <p id="mg-account-empty" class="muted" th:hidden="${!accounts.isEmpty()}">还没有账户。</p>
+    <dialog class="management-dialog" id="ad-info" aria-labelledby="ad-info-title">
+        <header class="section-head"><h2 id="ad-info-title">账户档案</h2>
+            <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+        <div class="management-dialog-body" id="ad-info-body">
+            <dl class="ad-meta"></dl>
+            <div class="actions ad-list-actions"></div>
+        </div>
+    </dialog>
+    <dialog th:if="${state.assetsOpen()}" class="management-dialog" id="account-add" aria-labelledby="account-add-title">
+        <header class="section-head"><div><h2 id="account-add-title">新增账户</h2><p class="muted" th:text="${'档案生效月 ' + month}"></p></div>
+            <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+        <div class="management-dialog-body"><th:block th:replace="~{lite/account-fields :: form(null)}"></th:block></div>
+    </dialog>
+</main>
+</html>

@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org" th:replace="~{lite/shell :: page(~{::main})}">
+<main id="overview" th:attr="data-draft=${!assetPublished}" th:with="inventoryUrl=@{/inventory(month=${month},from='overview')},
+               spent=${spending.publishedTotal() == null ? spending.total() : spending.publishedTotal()},
+               hasSpent=${spending.publishedTotal() != null || !confirmedExpenses.isEmpty()},
+               hasIncome=${income.present()}">
+    <script defer th:src="@{/js/overview.js(v=${version})}"></script>
+    <div class="inv-summary">
+        <button class="text-button card" data-open-dialog="accounts-dialog">
+            <span class="ov-label"><svg viewBox="0 0 24 24"><path d="M2 9l10-6 10 6H2zM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20"/></svg>总资产</span>
+            <strong th:text="${assets.showAssets() ? '¥' + #numbers.formatDecimal(assets.assets(),1,'COMMA',2,'POINT') : '待核对'}"></strong>
+            <small th:text="${assetReopened ? '已重开 · 上次提交金额' : (assetChange == null ? assetBasis : '较上月 ' + (assetChange.signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(assetChange,1,'COMMA',2,'POINT'))}"></small>
+        </button>
+        <a class="card" href="#debt-expense">
+            <span class="ov-label"><svg viewBox="0 0 24 24"><path d="M3 6h18v13H3z M3 10h18 M7 15h4"/></svg>总负债</span>
+            <strong id="overview-debts" th:text="${assets.showDebts() ? '¥' + #numbers.formatDecimal(assets.debts(),1,'COMMA',2,'POINT') : '待核对'}"></strong>
+            <small th:text="${assetReopened ? '已重开 · 上次提交金额' : missingDebts > 0 ? missingDebts + ' 笔无余额，尚未计入' : (estimatedDebts ? '暂估 · 含待核对欠款' : (principal == null ? '生效中的欠款余额合计' : '本月已还本金 ¥' + #numbers.formatDecimal(principal,1,'COMMA',2,'POINT')))}"></small>
+        </a>
+        <button class="text-button card hero" data-open-dialog="net-info">
+            <span class="ov-label"><svg viewBox="0 0 24 24"><path d="M12 2v9h9A9 9 0 1 1 12 2zM16 2.5A9 9 0 0 1 21.5 8H16z"/></svg>家庭净资产</span>
+            <strong th:text="${assets.showNet() ? '¥' + #numbers.formatDecimal(assets.net(),1,'COMMA',2,'POINT') : '待核对'}"></strong>
+            <small th:text="${netChange != null ? '较上月 ' + (netChange.signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(netChange,1,'COMMA',2,'POINT') : (assetReopened ? '已重开 · 上次提交金额' : (inventoryOpen && pendingCount > 0 ? '暂估 · 本月盘点中' : assetBasis))}"></small>
+        </button>
+        <button class="text-button card cash-metric" data-open-dialog="cash-details">
+            <span class="ov-label"><svg viewBox="0 0 24 24"><path d="M3 6h18v14H3z M3 6l14-4v4 M21 11h-6v4h6 M17 13h.1"/></svg>现金资产</span>
+            <strong id="cash-total" th:text="${cashAssets.awaitingBalance() ? '待核对' : cashAssets.recorded() ? '¥' + #numbers.formatDecimal(cashAssets.total(),1,'COMMA',2,'POINT') : '未记录'}"></strong>
+            <small th:text="${assetReopened ? '已重开 · 上次提交金额' : !cashAssets.recorded() ? '本期未记录现金归类' : cashAssets.estimated() ? '暂估 · 含待核对账户' : cashAssets.review() > 0 ? cashAssets.review() + ' 个账户待归类' : (cashAssets.lines().isEmpty() ? '暂无计入现金资产的账户' : cashAssets.lines().size() + ' 个账户已核对')}"></small>
+        </button>
+    </div>
+    <dialog id="net-info" aria-label="净资产计算">
+        <div class="section-head"><h2>家庭净资产</h2><button data-close-dialog>关闭</button></div>
+        <p th:if="${assets.showNet()}" th:text="${'总资产 ¥' + #numbers.formatDecimal(assets.assets(),1,'COMMA',2,'POINT') + ' − 总负债 ¥' + #numbers.formatDecimal(assets.debts(),1,'COMMA',2,'POINT') + ' = ¥' + #numbers.formatDecimal(assets.net(),1,'COMMA',2,'POINT')}"></p>
+        <p th:unless="${assets.showNet()}">请先核对资产和负债。</p>
+        <a th:href="${inventoryUrl}">查看盘点明细 ›</a>
+    </dialog>
+    <dialog th:replace="~{lite/cash-assets :: details}"></dialog>
+    <a class="revision-note" th:if="${assetReopened}" th:href="${inventoryUrl}">
+        <b>盘点已重开 · 待重新提交</b>
+        <span>上次提交净资产 <b th:text="${'¥' + #numbers.formatDecimal(assets.net(),1,'COMMA',2,'POINT')}"></b></span><span>草稿 <b th:text="${'¥' + #numbers.formatDecimal(draftNet,1,'COMMA',2,'POINT')}"></b></span>
+        <span>差额 <b th:text="${(draftNet.subtract(assets.net()).signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(draftNet.subtract(assets.net()),1,'COMMA',2,'POINT')}"></b></span><span>查看盘点 ›</span>
+    </a>
+    <div class="card home-metrics cash-home-flow">
+        <a class="metric" th:href="@{/income(month=${month})}">
+            <p>本月到手收入（含公积金）</p>
+            <small th:if="${undatedCount > 0}" th:text="${undatedCount + ' 笔年终奖待补到账月，仅计入全年'}"></small>
+            <strong th:text="${hasIncome ? '¥' + #numbers.formatDecimal(income.net(),1,'COMMA',2,'POINT') : '待录入'}"></strong>
+            <small th:if="${income.missing() > 0 || !hasIncome}" th:text="${income.missing() > 0 ? income.missing() + ' 人待录入' : '尚未录入'}"></small>
+            <span class="flow-year" th:text="${'本年已录 ' + incomeMonths + ' 个月　' + (yearIncome == null ? '—' : '¥' + #numbers.formatDecimal(yearIncome,1,'COMMA',2,'POINT'))}"></span>
+        </a>
+        <a class="metric" th:href="@{/expenses(month=${month})}">
+            <p>本月支出</p>
+            <strong th:text="${hasSpent ? '¥' + #numbers.formatDecimal(spent,1,'COMMA',2,'POINT') : '待确认'}"></strong>
+            <small th:if="${!currentFlow.submitted()}" th:text="${currentFlow.reopened() ? '已重开 · 上次提交金额' : '待提交 · 仅含已确认项目'}"></small>
+            <span class="flow-year" th:text="${'本年已录 ' + expenseMonths + ' 个月　' + (yearSpending == null ? '—' : '¥' + #numbers.formatDecimal(yearSpending,1,'COMMA',2,'POINT'))}"></span>
+        </a>
+        <a class="metric" href="#cashflow-history">
+            <p>本月净结余 <span class="ov-saving" th:if="${currentFlow.settled()}" th:text="${'储蓄率 ' + currentFlow.savingRate()}"></span></p>
+            <strong th:text="${monthSurplus == null ? '待核对' : '¥' + #numbers.formatDecimal(monthSurplus,1,'COMMA',2,'POINT')}"></strong>
+            <small th:if="${!currentFlow.settled()}" th:text="${(monthSurplus == null ? '' : '暂估 · ') + currentFlow.status()}"></small>
+            <span class="flow-year" th:text="${'本年已核对 ' + surplusMonths + '/' + month.monthValue + ' 个月　' + (yearSurplus == null ? '—' : '¥' + #numbers.formatDecimal(yearSurplus,1,'COMMA',2,'POINT'))}"></span>
+        </a>
+    </div>
+    <a class="revision-note" th:if="${currentFlow.reopened()}" th:href="@{/expenses(month=${month})}">
+        <b>支出已重开 · 待重新提交</b>
+        <span>上次提交 <b th:text="${'¥' + #numbers.formatDecimal(spent,1,'COMMA',2,'POINT')}"></b></span><span>草稿 <b th:text="${'¥' + #numbers.formatDecimal(spending.total(),1,'COMMA',2,'POINT')}"></b></span>
+        <span>差额 <b th:text="${(spending.total().subtract(spent).signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(spending.total().subtract(spent),1,'COMMA',2,'POINT')}"></b></span><span>查看清单 ›</span>
+    </a>
+    <div class="grid home-panels">
+        <section class="card">
+            <div class="section-head"><h2>资产变化趋势</h2>
+                <select id="overviewRange" aria-label="资产趋势范围"><option value="6">近 6 个月</option><option value="12" selected>近 12 个月</option></select>
+            </div>
+            <div class="chart" id="assetPlot"><canvas aria-label="净资产与总资产趋势"></canvas></div>
+            <div class="empty" id="assetEmpty" hidden><strong></strong><span class="muted"></span>
+                <a th:href="${inventoryUrl}">前往盘点 →</a>
+            </div>
+            <small class="trend-note" th:text="${assetReopened ? '本月为上次提交金额' : (assetPublished ? '按已提交盘点统计' : (assets.showNet() ? '本月暂估 · 虚线连接参考值' : '本月待核对'))}"></small>
+        </section>
+        <section class="card ov-focus" id="month-check" th:if="${inventoryOpen}">
+            <div class="section-head"><h2>本月待办</h2>
+                <span class="pill" th:text="${assetReopened ? '已重开 · 待重新提交' : (accountCount == 0 ? '暂无账户' : (pendingCount > 0 ? '盘点中' : '待提交'))}"></span>
+            </div>
+            <div th:if="${accountCount > 0}">
+                <div class="section-head"><b>资产盘点</b><small th:text="${(accountCount - pendingCount) + ' / ' + accountCount + ' 个账户已核对'}"></small></div>
+                <progress aria-label="盘点进度" th:max="${accountCount}" th:value="${accountCount - pendingCount}"></progress>
+                <small class="ov-todo" th:if="${pendingCount > 0}" th:text="${'待核对　' + pendingAccounts}"></small>
+            </div>
+            <a class="task" th:classappend="${hasIncome && income.missing() == 0 ? 'done' : ''}" th:href="@{/income(month=${month})}">
+                <svg viewBox="0 0 24 24"><path d="M3 17 10 10l4 4 7-9 M14 5h7v7"/></svg>
+                <div>成员收入<small th:text="${income.missing() == 0 && hasIncome ? '成员收入已录齐' : (income.missing() > 0 ? missingNames + ' 待录入' : '尚未录入')}"></small></div>
+                <span th:text="${!hasIncome || income.missing() > 0 ? '去录入 ›' : '查看 ›'}"></span>
+            </a>
+            <a class="task" th:classappend="${currentFlow.submitted() ? 'done' : ''}" th:href="@{/expenses(month=${month})}">
+                <svg viewBox="0 0 24 24"><path d="M3 6h18v13H3z M3 10h18 M7 15h4"/></svg>
+                <div>家庭支出<small th:text="${currentFlow.reopened() ? '已重开，待重新提交' : (currentFlow.submitted() ? '整月支出已提交' : (spending.pending().isEmpty() ? '整月支出待提交' : pendingBills + ' 待确认'))}"></small></div>
+                <span th:text="${currentFlow.reopened() ? '待重新提交 ›' : (spending.publishedTotal() == null ? '去确认 ›' : '查看 ›')}"></span>
+            </a>
+            <div class="ov-actions">
+                <a th:if="${accountCount > 0}" class="button primary" th:href="${inventoryUrl}"
+                   th:text="${pendingCount > 0 ? '去盘点 · 还剩 ' + pendingCount + ' 个账户' : (assetReopened ? '继续核对盘点草稿' : '查看并提交盘点')}"></a>
+                <a th:if="${accountCount == 0 && isAdmin}" class="button primary" th:href="@{/settings/accounts(month=${month})}">添加家庭账户</a>
+                <small th:if="${accountCount == 0 && !isAdmin}">请联系管理员添加家庭账户</small>
+            </div>
+        </section>
+        <section class="card ov-focus" id="net-change" th:unless="${inventoryOpen}">
+            <div class="section-head"><h2>本月净资产变动</h2><span class="pill done">盘点已提交</span></div>
+            <div th:if="${netChange != null}">
+                <strong class="delta" th:classappend="${netChange.signum() < 0 ? 'negative' : ''}" th:text="${(netChange.signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(netChange,1,'COMMA',2,'POINT')}"></strong>
+                <small th:text="${'上月 ¥' + #numbers.formatDecimal(previousNet,1,'COMMA',2,'POINT') + '　→　本月 ¥' + #numbers.formatDecimal(assets.net(),1,'COMMA',2,'POINT')}"></small>
+            </div>
+            <p th:if="${netChange == null}" class="muted" th:text="${changeHint + '。相邻两个月的盘点提交后可比较。'}"></p>
+            <div class="ov-parts" th:if="${principal != null}">
+                <div class="section-head"><span>本月净结余</span><b th:text="${(monthSurplus.signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(monthSurplus,1,'COMMA',2,'POINT')}"></b></div>
+                <div class="section-head"><span>加回已还本金</span><b th:text="${(principal.signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(principal,1,'COMMA',2,'POINT')}"></b></div>
+                <div class="section-head"><span>其他变动</span><b th:text="${(residual.signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(residual,1,'COMMA',2,'POINT')}"></b></div>
+            </div>
+            <div th:unless="${currentFlow.settled()}" class="ov-incomplete">
+                <p class="muted" th:text="${currentFlow.status() + (netChange == null ? '' : '，核对后再拆分变动。')}"></p>
+                <a th:if="${!hasIncome || income.missing() > 0}" th:href="@{/income(month=${month})}">去录入收入 ›</a>
+                <a th:unless="${currentFlow.submitted()}" th:href="@{/expenses(month=${month})}">去核对支出 ›</a>
+            </div>
+            <small class="ov-source" th:if="${netChange != null}" th:text="${'总资产 ' + (assetChange.signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(assetChange,1,'COMMA',2,'POINT') + '　·　总负债 ' + (debtChange.signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(debtChange,1,'COMMA',2,'POINT')}"></small>
+            <div class="section-head ov-actions">
+                <button class="text-button" th:if="${netChange != null}" data-open-dialog="change-dialog">查看计算过程 ›</button>
+                <button class="text-button" th:if="${netChange != null}" data-open-dialog="moves-dialog">按账户看变动 ›</button>
+                <a th:href="${inventoryUrl}">查看盘点 ›</a>
+            </div>
+        </section>
+    </div>
+    <th:block th:replace="~{lite/overview-insights :: insights}"></th:block>
+    <div class="grid two ov-analysis">
+        <section class="card">
+            <div class="section-head">
+                <h2 id="distribution-heading">资产账户分布</h2>
+                <select id="group" aria-label="资产分布维度"><option value="accounts">按账户</option><option value="types">按类型</option></select>
+            </div>
+            <div class="ov-pie" th:unless="${distribution.accountLegend().isEmpty()}">
+                <div class="ov-ring" th:if="${assets.assets().signum() > 0}">
+                    <canvas id="ovRing" aria-label="资产占比"></canvas>
+                    <b>总资产</b>
+                </div>
+                <div data-legend="accounts">
+                    <div class="legend-row" th:each="entry : ${distribution.accountLegend()}" th:attr="data-value=${entry.amount()}">
+                        <i></i><span th:text="${entry.label()}"></span>
+                        <b th:text="${'¥' + #numbers.formatDecimal(entry.amount(),1,'COMMA',2,'POINT')}"></b><small th:text="${entry.share()}"></small>
+                    </div>
+                </div>
+                <div data-legend="types" hidden>
+                    <div class="legend-row" th:each="entry : ${distribution.typeLegend()}" th:attr="data-value=${entry.amount()}">
+                        <i></i><span th:text="${entry.label()}"></span>
+                        <b th:text="${'¥' + #numbers.formatDecimal(entry.amount(),1,'COMMA',2,'POINT')}"></b><small th:text="${entry.share()}"></small>
+                    </div>
+                </div>
+            </div>
+            <p class="muted" th:if="${distribution.accountLegend().isEmpty()}">核对资产余额后显示分布。</p>
+            <div class="section-head ov-actions"><small th:text="${assetReopened ? '上次提交金额' : assetBasis}"></small>
+                <button id="dist-detail" class="text-button" data-open-dialog="accounts-dialog">查看全部账户 ›</button></div>
+        </section>
+        <section class="card">
+            <div class="section-head"><h2>资产成员分布</h2><small>占家庭总资产</small></div>
+            <div class="ov-owners">
+                <div th:each="entry : ${distribution.owners()}">
+                    <div class="section-head"><span th:text="${entry.label()}"></span>
+                        <b th:text="${'¥' + #numbers.formatDecimal(entry.amount(),1,'COMMA',2,'POINT')}"></b><small th:text="${entry.share()}"></small>
+                    </div>
+                    <progress th:if="${entry.percent() != null}" th:attr="aria-label=${entry.label()}" max="100" th:value="${entry.percent()}"></progress>
+                </div>
+                <p class="muted" th:if="${distribution.owners().isEmpty()}">核对资产余额后显示分布。</p>
+            </div>
+            <div class="section-head ov-actions"><small>共同资产单列，不分摊</small>
+                <button class="text-button" data-open-dialog="owners-dialog">查看成员明细 ›</button></div>
+        </section>
+    </div>
+    <th:block th:replace="~{lite/overview-coverage :: cards}"></th:block>
+    <section class="card" id="health">
+        <div class="section-head"><h2>家庭资产健康度</h2>
+            <button class="text-button" data-open-dialog="health-choice">查看评分与设置 ›</button></div>
+        <div class="health-grid">
+            <div class="health-ring" th:style="|--score:${health.score() ?: 0}%|">
+                <div><b th:text="${health.score()==null?'待评分':health.score()+' 分'}"></b><small>家庭自评</small></div>
+            </div>
+            <div class="health-item" th:each="m : ${health.items()}">
+                <small th:text="${m.name()}"></small><b th:text="${m.actual()}"></b>
+                <small th:class="${m.points()==20?'flow-ok':''}" th:text="${m.points()==20?'达标':m.standard()}"></small>
+            </div>
+        </div>
+        <div class="section-head"><small th:text="|${health.reason() ?: '按自设目标计算，每项 20 分'} · ${surplusMonths} / ${month.monthValue} 个月收支已核对|"></small>
+            <a th:if="${inventoryOpen}" th:href="${inventoryUrl}">去盘点 ›</a>
+            <a th:unless="${inventoryOpen}" href="#cashflow-history">查看收支 ›</a></div>
+    </section>
+    <dialog class="management-dialog" id="health-choice" aria-labelledby="health-title">
+        <header class="section-head"><h2 id="health-title">家庭资产健康度</h2>
+            <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+        <form method="post" class="management-dialog-body plan-form" th:action="@{/overview/health-rule}">
+            <input type="hidden" name="month" th:value="${month}">
+            <input type="hidden" name="revision" th:value="${standards.revision()}">
+            <div class="section-head" th:each="m : ${health.items()}">
+                <span th:text="${m.name()}"></span><small th:text="${m.actual()}"></small>
+                <b th:text="${m.points()==null?'—':m.points()+' / 20'}"></b></div>
+            <small>每项达标得 20 分。未达标按实际值除以目标值计分，负债率超标按上限除以实际值计分，向下取整。储蓄率只算收支已核对的月份。</small>
+            <button type="button" class="text-button" data-open-dialog="coverage-choice" th:text="|现金保障至少 ${reserveMonths} 个月 · 前往储备设置 ›|"></button>
+            <div class="grid two">
+            <label>储蓄率至少（%）<input required type="number" min="1" max="100" name="saving" th:value="${standards.saving()}"></label>
+            <label>负债率至多（%）<input required type="number" min="1" max="100" name="debt" th:value="${standards.debt()}"></label>
+            <label>现金占比至少（%）<input required type="number" min="1" max="100" name="liquidity" th:value="${standards.liquidity()}"></label>
+            <label>收支完整度至少（%）<input required type="number" min="1" max="100" name="completeness" th:value="${standards.completeness()}"></label>
+            </div>
+            <small>全家共用，历史月份也会按当前标准显示。</small>
+            <div class="actions"><button type="button" class="secondary" data-close-dialog>取消</button><button class="primary">保存标准</button></div>
+        </form>
+    </dialog>
+    <section class="card annual">
+        <div class="section-head">
+            <h2 th:text="${month.year + ' 年收支与盘点'}"></h2>
+            <a href="#cashflow-history">逐月收支明细 ›</a>
+        </div>
+        <div class="ov-calendar">
+            <div class="ov-half" th:each="half : ${calendarRows}">
+                <div class="ov-track ov-titles">
+                    <b>项目</b><b th:each="m : ${#numbers.sequence(half.first(),half.first()+5)}" th:text="${m + ' 月'}"></b>
+                </div>
+                <div class="ov-track" th:each="track : ${half.tracks()}">
+                    <span th:text="${track.title()}"></span>
+                    <th:block th:each="cell : ${track.cells()}" th:with="label=${cell.month() + ' ' + track.title() + ' · ' + cell.label()}">
+                        <span class="na" th:if="${cell.label() == '—'}">—</span>
+                        <th:block th:unless="${cell.label() == '—'}">
+                            <a th:if="${cell.path() != null}" th:class="${cell.done() ? 'complete' : 'missing'}"
+                               th:href="${cell.path() == '/inventory'} ? @{/inventory(month=${cell.month()},from='overview')} : @{${cell.path()}(month=${cell.month()})}" th:aria-label="${label}" th:title="${label}">
+                                <svg th:if="${cell.done()}" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5 11-11"/></svg>
+                                <span th:unless="${cell.done()}" th:text="${cell.label()}"></span>
+                            </a>
+                            <button type="button" class="text-button" th:if="${cell.path() == null}"
+                                    th:classappend="${cell.done() ? 'complete' : 'missing'}"
+                                    th:attr="data-point=${cell.month()},aria-label=${label}" th:title="${label}">
+                                <svg th:if="${cell.done()}" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5 11-11"/></svg>
+                                <span th:unless="${cell.done()}" th:text="${cell.label()}"></span>
+                            </button>
+                        </th:block>
+                    </th:block>
+                </div>
+            </div>
+        </div>
+        <div class="section-head">
+            <small th:text="${'收支已核对 ' + surplusMonths + ' 个月 · ' + (month.monthValue - surplusMonths) + ' 个月待补齐'}"></small>
+            <div class="ov-annual-total"><b th:text="${'累计净结余 ' + (yearSurplus == null ? '—' : '¥' + #numbers.formatDecimal(yearSurplus,1,'COMMA',2,'POINT'))}"></b>
+                <b class="flow-ok" th:text="${'储蓄率 ' + annualRate}"></b></div>
+        </div>
+    </section>
+    <details class="card" id="cashflow-history">
+        <summary th:text="${month.year + ' 年逐月收支明细'}"></summary>
+        <p class="muted" th:text="${'截至 ' + month.monthValue + ' 月 · ' + surplusMonths + ' 个月计入累计净结余，另有 ' + (month.monthValue - surplusMonths) + ' 个月待补齐'}"></p>
+        <p th:if="${undatedCount > 0}" th:text="${'待补到账月的年终奖 ¥' + #numbers.formatDecimal(undatedNet,1,'COMMA',2,'POINT') + '，仅计入全年收入，未计入月度结余。'}"></p>
+        <p class="flow-equation" th:if="${surplusMonths > 0}">
+            仅统计已核对月份　收入 <b th:text="${'¥' + #numbers.formatDecimal(matchedIncome,1,'COMMA',2,'POINT')}"></b> − 支出 <b th:text="${'¥' + #numbers.formatDecimal(matchedSpending,1,'COMMA',2,'POINT')}"></b> = 净结余 <b th:text="${'¥' + #numbers.formatDecimal(yearSurplus,1,'COMMA',2,'POINT')}"></b>
+        </p>
+        <div class="flow-table">
+            <table>
+                <thead><tr><th scope="col">月份</th><th scope="col">到手收入</th><th scope="col">已确认支出</th><th scope="col">净结余</th><th scope="col">储蓄率</th><th scope="col">计入年度结余</th></tr></thead>
+                <tbody><tr th:each="point : ${yearFlows}" th:id="${point.month()}" tabindex="-1">
+                    <th scope="row" th:text="${point.month()}"></th>
+                    <td><a th:href="@{/income(month=${point.month()})}" th:text="${point.income() == null ? '去补录' : #numbers.formatDecimal(point.income(),1,'COMMA',2,'POINT')}"></a></td>
+                    <td><a th:href="@{/expenses(month=${point.month()})}" th:text="${point.spending() == null ? '去补录' : #numbers.formatDecimal(point.spending(),1,'COMMA',2,'POINT')}"></a></td>
+                    <td th:text="${point.surplus() == null ? '—' : (point.settled() ? '' : '暂估 ') + #numbers.formatDecimal(point.surplus(),1,'COMMA',2,'POINT')}"></td>
+                    <td th:text="${point.savingRate()}"></td>
+                    <td><span th:class="${point.settled() ? 'flow-ok' : 'muted'}" th:text="${(point.settled() ? '已计入 · ' : '未计入 · ') + point.status()}"></span></td>
+                </tr></tbody>
+            </table>
+        </div>
+        <small>单位为元。点击收支金额可查看当月明细。收入、支出分别累计已有记录，重开支出沿用上次提交金额。净结余只累计成员收入齐全、整月支出已提交且未重开的月份。储蓄率为已核对净结余除以同期到手收入（含公积金估算），收入为零时不计算。年终奖随到账月计入，未补月份的奖金仅计入全年收入。</small>
+    </details>
+    <dialog class="management-dialog ov-dialog" id="accounts-dialog" aria-labelledby="accounts-dialog-title">
+        <header class="section-head">
+            <h2 id="accounts-dialog-title">资产账户明细</h2>
+            <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button>
+        </header>
+        <div class="management-dialog-body">
+            <p class="muted" th:text="${assetReopened ? '上次提交金额' : assetBasis}"></p>
+            <p th:if="${distribution.accounts().isEmpty()}">暂无数据</p>
+            <table th:unless="${distribution.accounts().isEmpty()}">
+                <thead><tr><th>资产账户</th><th>金额（元）</th><th>占比</th></tr></thead>
+                <tbody><tr th:each="entry : ${distribution.accounts()}">
+                    <td><b th:text="${entry.label()}"></b><small th:text="${entry.owner()}"></small></td>
+                    <td th:text="${entry.amount() == null ? '待核对' : #numbers.formatDecimal(entry.amount(),1,'COMMA',2,'POINT')}"></td>
+                    <td th:text="${entry.share()}"></td>
+                </tr></tbody>
+            </table>
+        </div>
+    </dialog>
+    <dialog class="management-dialog ov-dialog" id="types-dialog" aria-labelledby="types-dialog-title">
+        <header class="section-head">
+            <h2 id="types-dialog-title">资产类型明细</h2>
+            <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button>
+        </header>
+        <div class="management-dialog-body">
+            <p class="muted" th:text="${assetReopened ? '上次提交金额' : assetBasis}"></p>
+            <p th:if="${distribution.types().isEmpty()}">暂无数据</p>
+            <table th:unless="${distribution.types().isEmpty()}">
+                <thead><tr><th>资产类型</th><th>金额（元）</th><th>占比</th></tr></thead>
+                <tbody><tr th:each="entry : ${distribution.types()}">
+                    <td><b th:text="${entry.label()}"></b><small th:text="${entry.owner()}"></small></td>
+                    <td th:text="${entry.amount() == null ? '待核对' : #numbers.formatDecimal(entry.amount(),1,'COMMA',2,'POINT')}"></td>
+                    <td th:text="${entry.share()}"></td>
+                </tr></tbody>
+            </table>
+        </div>
+    </dialog>
+    <dialog class="management-dialog ov-dialog" id="owners-dialog" aria-labelledby="owners-dialog-title">
+        <header class="section-head">
+            <h2 id="owners-dialog-title">成员资产明细</h2>
+            <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button>
+        </header>
+        <div class="management-dialog-body">
+            <p class="muted" th:text="${assetReopened ? '上次提交金额' : assetBasis}"></p>
+            <p th:if="${distribution.owners().isEmpty()}">暂无数据</p>
+            <table th:unless="${distribution.owners().isEmpty()}">
+                <thead><tr><th>成员资产</th><th>金额（元）</th><th>占比</th></tr></thead>
+                <tbody><tr th:each="entry : ${distribution.owners()}">
+                    <td><b th:text="${entry.label()}"></b><small th:text="${entry.owner()}"></small></td>
+                    <td th:text="${entry.amount() == null ? '待核对' : #numbers.formatDecimal(entry.amount(),1,'COMMA',2,'POINT')}"></td>
+                    <td th:text="${entry.share()}"></td>
+                </tr></tbody>
+            </table>
+        </div>
+    </dialog>
+    <dialog th:if="${netChange != null}" class="management-dialog ov-dialog" id="change-dialog" aria-labelledby="change-dialog-title">
+        <header class="section-head">
+            <h2 id="change-dialog-title">净资产变动怎么算</h2>
+            <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button>
+        </header>
+        <div class="management-dialog-body">
+        <p th:text="${'本月净资产 ¥' + #numbers.formatDecimal(assets.net(),1,'COMMA',2,'POINT') + ' − 上月净资产 ¥' + #numbers.formatDecimal(previousNet,1,'COMMA',2,'POINT')}"></p>
+        <div class="change-grid">
+            <div><small>本月净资产 − 上月净资产</small><b th:text="${(netChange.signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(netChange,1,'COMMA',2,'POINT')}"></b></div>
+            <th:block th:if="${principal != null}">
+                <div><small>收支净结余</small><b th:text="${'¥' + #numbers.formatDecimal(monthSurplus,1,'COMMA',2,'POINT')}"></b></div>
+                <div><small>加回已还本金</small><b th:text="${'¥' + #numbers.formatDecimal(principal,1,'COMMA',2,'POINT')}"></b></div>
+                <div><small>其他变动（待解释）</small><b th:text="${(residual.signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(residual,1,'COMMA',2,'POINT')}"></b></div>
+            </th:block>
+        </div>
+        <small th:if="${netChange != null && principal == null}" th:text="${currentFlow.status() + '。收支核对后再拆分变动。'}"></small>
+        <small th:if="${principal != null}">净资产变动 = 收支净结余 + 已还本金 + 其他变动。还款已计入支出，同时减少负债，因此加回关联还款的本金，利息仍算支出。其他变动可能来自估值变化、新增账户或未记录的收支。</small>
+
+        </div>
+    </dialog>
+    <details class="card" id="debt-expense"><summary>负债与已确认支出明细</summary>
+            <h3>负债明细</h3>
+            <ul class="plain" th:each="line : ${lines}" th:if="${line.debt()}"><li><span th:text="${line.name()}"></span>
+                <strong th:text="${line.amount() == null ? '待核对' : '¥' + #numbers.formatDecimal(line.amount(),1,'COMMA',2,'POINT')}"></strong></li></ul>
+            <h3 th:text="${currentFlow.reopened() ? '上次提交的支出' : '已确认支出'}"></h3>
+            <ul class="plain"><li th:each="item : ${confirmedExpenses}"><span th:text="${item.name()}"></span>
+                <strong th:text="${'¥' + #numbers.formatDecimal(item.amount(),1,'COMMA',2,'POINT')}"></strong></li></ul>
+    </details>
+    <script th:inline="javascript">window.ledgerPoints = /*[[${overviewPoints}]]*/ [];</script>
+</main>
+</html>

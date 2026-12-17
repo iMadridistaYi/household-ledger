@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org" th:replace="~{lite/shell :: page(~{::main})}">
+<main id="inventory" th:attr="data-overview=${fromOverview}">
+    <link rel="stylesheet" th:href="@{/css/inventory.css(v=${version})}">
+    <script defer th:src="@{/js/inventory.js(v=${version})}"></script>
+    <script defer th:src="@{/js/balance-calculator.js(v=${version})}"></script>
+    <div class="inv-summary" th:with="estimated=${inventory.month().assetsOpen() and inventory.pending() > 0}">
+        <section class="card"><h2>总资产</h2>
+            <strong id="inv-assets" th:text="${invTotals.showAssets() ? '¥' + #numbers.formatDecimal(invTotals.assets(),1,'COMMA',2,'POINT') : '待核对'}"></strong>
+            <small id="inv-basis" th:text="${inventory.basis()}"></small></section>
+        <section class="card"><h2>总负债</h2>
+            <strong id="inv-debts" th:text="${invTotals.showDebts() ? '¥' + #numbers.formatDecimal(invTotals.debts(),1,'COMMA',2,'POINT') : '待核对'}"></strong>
+            <small>剩余本金或欠款填正数</small></section>
+        <section class="card"><h2>净资产<span id="inv-estimate" th:hidden="${!estimated}"> · 暂估</span></h2>
+            <strong id="inv-net" th:text="${invTotals.showNet() ? '¥' + #numbers.formatDecimal(invTotals.net(),1,'COMMA',2,'POINT') : '待核对'}"></strong>
+            <small>总资产 − 总负债</small></section>
+        <section th:replace="~{lite/cash-assets :: card}"></section>
+    </div>
+    <dialog th:replace="~{lite/cash-assets :: details}"></dialog>
+    <p th:if="${inventory.month().assetPublished() != null && inventory.month().assetsOpen()}" class="muted">盘点已重开 · 待重新提交。这里显示草稿，总览保留上次提交金额。</p>
+    <a class="text-button" th:if="${fromOverview}" th:href="@{/overview(month=${month})}">‹ 返回家庭总览</a>
+    <div class="actions" th:if="${isAdmin}">
+        <a th:href="@{/settings/accounts(month=${month})}">管理账户档案</a>
+        <a th:href="@{/settings/family(month=${month})}">维护家庭成员</a>
+        <form method="post" th:unless="${inventory.month().assetsOpen()}" th:action="@{/inventory/reopen}">
+            <input th:if="${fromOverview}" type="hidden" name="from" value="overview">
+            <th:block th:replace="~{lite/fields :: context(${inventory.month().revision()})}"></th:block>
+            <button class="secondary">重开本月盘点</button>
+        </form>
+    </div>
+    <section class="card" th:if="${inventory.rows().isEmpty() && inventory.published().isEmpty()}">
+        <h2>还没有账户</h2><p>先添加银行卡、投资账户、贷款或保单，下个月可以沿用这份清单。</p>
+    </section>
+    <th:block th:unless="${inventory.month().assetsOpen()}">
+        <section class="card">
+            <h2>本月已提交盘点</h2>
+            <ul class="plain inv-published">
+                <li th:each="item : ${inventory.published()}"><span><strong th:text="${item.name()}"></strong>
+                    <small th:text="${'归属：' + (item.ownerId() == null ? '共同' : names[item.ownerId()])}"></small>
+                    <small class="inv-cash-tag" th:if="${item.cashRule() == 'IN' && !T(com.family.finance.service.lite.LiteInventoryService.Kind).valueOf(item.kind()).debt()}">计入现金资产</small>
+                    <small th:if="${item.quotePrice() != null}" th:text="${' · ' + (item.quoteChannel() == null ? '手填参考' : item.quoteChannel()) + ' ¥' + item.quotePrice().stripTrailingZeros().toPlainString() + '/克 · ' + #temporals.format(item.quoteTime(),'yyyy-MM-dd HH:mm')}"></small></span>
+                    <div th:replace="~{lite/fields :: confirmation(${item.confirmed()},${item})}"></div>
+                    <strong th:text="${(T(com.family.finance.service.lite.LiteInventoryService.Kind).valueOf(item.kind()).debt() ? '−' : '+') + '¥' + #numbers.formatDecimal(item.amount(),1,'COMMA',2,'POINT')}"></strong></li>
+            </ul>
+        </section>
+    </th:block>
+    <section class="card inv-board" th:if="${inventory.month().assetsOpen() && !inventory.rows().isEmpty()}">
+        <div class="inv-tools">
+            <div class="inv-progress-block">
+                <h2>账户核对 <small id="inv-count" aria-live="polite" th:text="${(inventory.rows().size() - inventory.pending()) + ' / ' + inventory.rows().size()}"></small></h2>
+                <progress id="inv-progress" aria-label="家庭核对进度" th:max="${inventory.rows().size()}" th:value="${inventory.rows().size() - inventory.pending()}"></progress>
+            </div>
+            <div class="inv-tabs">
+                <button type="button" aria-pressed="true" id="inv-all">全部账户</button>
+                <button type="button" aria-pressed="false" id="inv-pending">仅待核对</button>
+            </div>
+            <select id="inv-owner" aria-label="筛选归属成员">
+                <option value="">全部成员</option>
+                <option th:each="entry : ${names}" th:value="${entry.key}" th:text="${entry.value}"></option>
+                <option value="shared">共同</option>
+            </select>
+            <button type="button" class="secondary" id="inv-next">定位待核对项</button>
+        </div>
+        <details class="inv-help">
+            <summary>填写规则</summary>
+            <p class="muted">家庭成员都可以核对全部账户，核对后账户归属不变。「最近核对」显示最后一次成功确认余额的成员和北京时间。＋表示资产，−表示负债，两类余额都填正数或 0。普通账户留空可沿用上月参考余额。点图标可计算，按回车确认并跳到下一项。保险填当前现金价值。</p>
+        </details>
+        <div class="inv-line inv-head" aria-hidden="true">
+            <span>账户／归属</span><span>上月余额</span><span>本月余额（元）</span><span>备注</span><span>最近核对</span><span>操作</span>
+        </div>
+        <div th:each="group : ${inventoryGroups}" th:class="${group.key.gold() ? 'inv-gold-group' : 'inv-group'}" th:attr="data-group=${group.key.name()}">
+            <header th:unless="${group.key.gold()}" class="inv-group-heading">
+                <h3 th:text="${group.key.label()}"></h3>
+                <span class="inv-group-count" th:text="${group.value.?[!confirmed()].size() + ' 待核对 · ' + group.value.size() + ' 个'}"></span>
+            </header>
+        <article class="inv-row" th:each="row : ${group.value}"
+                 th:with="a=${row.account()},bal=${row.balance()},kind=${T(com.family.finance.service.lite.LiteInventoryService.Kind).valueOf(a.kind())},
+                          position=${positions[a.id()]},valuation=${goldValuations[a.id()]}"
+                 th:attr="data-owner=${a.ownerId() == null ? 'shared' : a.ownerId()},data-confirmed=${row.confirmed()}">
+            <form class="inv-line" method="post" th:unless="${kind.gold()}" th:action="@{/inventory/balance}">
+                <input type="hidden" name="scope" th:value="${row.scope(inventory.month())}">
+                <input type="hidden" name="stamp" th:value="${row.stamp()}">
+                <input th:if="${fromOverview}" type="hidden" name="from" value="overview">
+                <th:block th:replace="~{lite/fields :: context(${inventory.month().revision()})}"></th:block>
+                <input type="hidden" name="id" th:value="${a.id()}">
+                <input type="hidden" name="reference" th:if="${row.canCarry()}" th:value="${row.previous().amount()}">
+                <div class="inv-account"><strong th:text="${a.name()}"></strong>
+                    <small class="inv-account-meta"><span><span th:text="${kind.label()}"></span> · 归属：<span class="inv-person" th:text="${a.ownerId() == null ? '共同' : names[a.ownerId()]}"></span></span>
+                        <span class="inv-cash-tag" th:if="${a.cashRule() == 'IN' && !kind.debt()}">计入现金资产</span></small>
+                    <small th:if="${a.counterparty() != null}" th:text="${'债权人：' + a.counterparty()}"></small>
+                    <small th:if="${a.benefitDate() != null}" th:text="${'领取日：' + a.benefitDate()}"></small></div>
+                <span class="inv-prev" th:text="${row.previous() == null ? '—' : (kind.debt() ? '−' : '+') + '¥' + #numbers.formatDecimal(row.previous().amount(),1,'COMMA',2,'POINT')}"></span>
+                <div class="inv-amount">
+                    <div class="inv-amount-entry">
+                    <span class="inv-sign" th:classappend="${kind.debt() ? 'inv-negative' : 'inv-positive'}"
+                          th:aria-label="${kind.debt() ? '负债' : '资产'}" th:text="${kind.debt() ? '−' : '+'}"></span>
+                    <input name="amount" class="balance" type="number" min="0" step="0.01" inputmode="decimal" enterkeyhint="next"
+                       th:aria-label="${a.name() + '本月余额（元）'}" th:readonly="${row.loanBalance() != null}" th:required="${!row.canCarry()}"
+                       th:placeholder="${row.canCarry() ? row.previous().amount() : '本月余额'}" th:value="${row.draft() == null ? null : row.draft().amount()}">
+                    <th:block th:if="${row.loanBalance() == null}">
+                        <button th:replace="~{lite/balance-calculator :: trigger(${a.name()}, ${row.previous() == null ? null : row.previous().amount()})}"></button>
+                    </th:block>
+                    </div>
+                    <small class="inv-loan-hint" th:if="${row.loanBalance() != null}">按还款记录带入</small>
+                </div>
+                <input name="note" class="note" placeholder="备注" maxlength="255" th:aria-label="${a.name() + '备注'}"
+                       th:value="${row.draft() == null ? null : row.draft().note()}">
+                <div th:replace="~{lite/fields :: confirmation(${row.confirmed()},${row.draft()})}"></div>
+                <button class="inv-confirm">确认余额</button>
+                <span role="alert" class="inv-error"></span>
+            </form>
+            <section class="inv-gold" th:if="${kind.gold()}">
+            <div class="section-head"><div><h2 th:text="${a.name()}"></h2>
+                <p class="muted" th:text="${kind.label() + ' · 归属：' + (a.ownerId() == null ? '共同' : names[a.ownerId()])}"></p></div>
+                <div class="inv-account-meta">
+                    <small class="inv-cash-tag" th:if="${a.cashRule() == 'IN'}">计入现金资产</small>
+                    <div th:replace="~{lite/fields :: confirmation(${row.confirmed()},${row.draft()})}"></div>
+                </div></div>
+            <p class="big" th:text="${bal == null ? '未录入' : '+¥' + #numbers.formatDecimal(bal.amount(),1,'COMMA',2,'POINT')}"></p>
+            <p class="muted" th:if="${bal != null && !row.confirmed()}">底稿待核对</p>
+            <p th:if="${a.counterparty() != null}" th:text="${'债权人：' + a.counterparty()}"></p>
+            <p th:if="${a.benefitDate() != null}" th:text="${'生存金领取日：' + a.benefitDate()}"></p>
+            <th:block th:if="${kind.gold()}">
+                <div class="market" th:if="${onlineGold and month == currentMonth}">
+                    <a href="https://www.sge.com.cn/sjzx/quotation_daily_new" target="_blank" rel="noopener noreferrer">上金所 Au99.99 日收盘参考</a>
+                    <span th:if="${market == null || market.price() == null}" class="muted"> · 报价暂不可用</span>
+                    <span th:if="${market != null && market.price() != null}" th:text="${' · ¥' + market.price().stripTrailingZeros().toPlainString() + '/克 · 交易日 ' + market.tradeDate() + (marketStale ? ' · 报价已过期' : '')}"></span>
+                    <p class="muted" th:if="${kind.name() == 'WEALTH_GOLD'}">此市场参考价单列。盘点使用所在渠道的财富金赎回价。</p>
+                    <p th:if="${marketEstimates[a.id()] != null}" th:text="${'参考估值 ¥' + #numbers.formatDecimal(marketEstimates[a.id()].value(),1,'COMMA',2,'POINT') + ' · 参考浮盈亏 ¥' + #numbers.formatDecimal(marketEstimates[a.id()].profit(),1,'COMMA',2,'POINT')}"></p>
+                </div>
+                <div class="facts">
+                    <span th:text="${'持有 ' + position.grams().stripTrailingZeros().toPlainString() + ' 克'}"></span>
+                    <span th:text="${'剩余成本 ¥' + #numbers.formatDecimal(position.cost(),1,'COMMA',2,'POINT')}"></span>
+                    <span th:if="${a.channel() != null}" th:text="${a.channel()}"></span>
+                </div>
+                <p th:if="${bal != null && bal.quotePrice() != null}" class="muted"
+                   th:text="${'¥' + bal.quotePrice().stripTrailingZeros().toPlainString() + '/克 · ' + (bal.quoteTimeType() == 'QUOTED' ? '报价时间 ' : '查阅时间 ') + #temporals.format(bal.quoteTime(),'yyyy-MM-dd HH:mm') + (row.confirmed() ? '' : ' · 旧价待核对')}"></p>
+                <div class="facts" th:if="${valuation != null}">
+                    <strong th:text="${'浮盈亏 ¥' + #numbers.formatDecimal(valuation.profit(),1,'COMMA',2,'POINT')}"></strong>
+                    <strong th:if="${valuation.net() != null}" th:text="${'预计到手 ¥' + #numbers.formatDecimal(valuation.net(),1,'COMMA',2,'POINT')}"></strong>
+                </div>
+                <details th:unless="${goldEvents[a.id()].isEmpty()}"><summary>持有变动记录</summary>
+                    <ul class="plain"><li th:each="event : ${goldEvents[a.id()]}"><span th:text="${event.eventDate()}"></span>
+                        <span th:text="${event.gramsDelta().stripTrailingZeros().toPlainString() + ' 克'}"></span></li></ul>
+                </details>
+                <details th:if="${a.ownerId() == null || a.ownerId() == me}"><summary>登记买入或减少克数</summary>
+                    <form method="post" th:action="@{/inventory/gold}" class="fields">
+                        <input th:if="${fromOverview}" type="hidden" name="from" value="overview">
+                        <input type="hidden" name="month" th:value="${month}"><input type="hidden" name="id" th:value="${a.id()}">
+                        <label>日期 <input type="date" name="date" required></label>
+                        <label>克数 <input type="number" min="0.000001" step="0.000001" name="grams" required></label>
+                        <label>买入单价（元/克） <input type="number" min="0.0001" step="0.0001" name="cost"></label>
+                        <label class="check"><input type="checkbox" name="reduction" value="true">减少持有克数</label>
+                        <button class="secondary">保存变动</button>
+                    </form>
+                </details>
+            </th:block>
+            <details th:open="${!row.confirmed()}">
+                <summary th:text="${row.confirmed() ? '修改盘点值' : '核对本月'}"></summary>
+                <form method="post" th:action="@{/inventory/balance}" class="fields">
+                    <input th:if="${fromOverview}" type="hidden" name="from" value="overview">
+                    <th:block th:replace="~{lite/fields :: context(${inventory.month().revision()})}"></th:block>
+                    <input type="hidden" name="id" th:value="${a.id()}">
+                    <div class="inv-amount-field" th:if="${kind.name() == 'GOLD'}">
+                        <label th:for="${'inv-gold-amount-' + a.id()}">盘点金额（元）</label>
+                        <div class="inv-amount">
+                            <span class="inv-sign inv-positive" aria-label="资产">+</span>
+                            <input name="amount" type="number" min="0" step="0.01" inputmode="decimal"
+                                   th:id="${'inv-gold-amount-' + a.id()}" th:value="${bal == null ? null : bal.amount()}">
+                            <button th:replace="~{lite/balance-calculator :: trigger(${a.name()}, ${row.previous() == null ? null : row.previous().amount()})}"></button>
+                        </div>
+                    </div>
+                    <th:block th:if="${kind.gold()}">
+                        <label><span th:text="${kind.name() == 'WEALTH_GOLD' ? '实际渠道扣费前赎回价（元/克）' : '手填参考价（元/克）'}"></span>
+                            <input name="quote" type="number" min="0.0001" step="0.0001"
+                                   th:value="${row.confirmed() ? bal.quotePrice() : null}"></label>
+                        <label>报价或查阅时间 <input type="datetime-local" name="quoteTime"
+                                   th:value="${row.confirmed() && bal.quoteTime() != null ? #temporals.format(bal.quoteTime(),'yyyy-MM-dd''T''HH:mm') : null}"></label>
+                        <label class="check"><input type="checkbox" name="observed" value="true"
+                               th:checked="${row.confirmed() && bal.quoteTimeType() == 'OBSERVED'}">填的是查阅时间</label>
+                    </th:block>
+                    <label>备注 <input name="note" maxlength="255" th:value="${bal == null ? null : bal.note()}"></label>
+                    <button class="primary">确认余额</button>
+                </form>
+            </details>
+
+            </section>
+        </article>
+        </div>
+        <p class="muted" id="inv-empty" hidden>当前筛选下没有符合条件的账户。</p>
+        <button type="button" class="text-button" id="inv-problem" hidden></button>
+        <dialog id="inv-conflict" aria-label="核对余额冲突">
+            <h2>这笔余额刚刚有变动</h2><p></p>
+            <button id="inv-adopt" type="button" class="secondary">采用最新记录</button>
+            <button id="inv-replace" type="button" class="primary">确认使用我的输入</button>
+            <button id="inv-back" type="button" class="text-button">返回检查</button>
+        </dialog>
+        <p id="inv-message" role="status"></p>
+        <div class="actions">
+            <button class="secondary" id="inv-carry" type="button">沿用剩余参考余额</button>
+            <form method="post" th:action="@{/inventory/publish}">
+                <input th:if="${fromOverview}" type="hidden" name="from" value="overview">
+                <th:block th:replace="~{lite/fields :: context(${inventory.month().revision()})}"></th:block>
+                <button class="primary" id="inv-submit" th:disabled="${inventory.pending() > 0}">提交本月盘点</button>
+            </form>
+        </div>
+        <dialog id="inv-preview" aria-labelledby="inv-preview-title">
+            <h2 id="inv-preview-title">沿用参考余额</h2>
+            <p>仅沿用当前筛选中金额和备注都为空、可沿用上月余额的账户。请核对账户归属和金额。确认后，核对人将记为<span th:text="${names[me]}"></span>。</p>
+            <ul class="plain"></ul>
+            <form method="post" th:action="@{/inventory/confirm-unchanged}" class="actions">
+                <th:block th:replace="~{lite/fields :: context(${inventory.month().revision()})}"></th:block>
+                <button class="secondary" type="button">取消</button>
+                <button class="primary" type="submit">确认沿用</button>
+            </form>
+        </dialog>
+        <dialog th:replace="~{lite/balance-calculator :: panel}"></dialog>
+    </section>
+</main>
+</html>

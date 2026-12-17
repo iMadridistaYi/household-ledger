@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>登录 · 家庭资产簿</title><link rel="stylesheet" th:href="@{/css/lite.css}">    <script th:src="@{/js/theme.js(v=${version})}"></script>
+    <link rel="stylesheet" th:href="@{/css/glass.css(v=${version})}">
+</head>
+<body><main class="workspace mode"><button type="button" id="themeSwitch" class="text-button" aria-label="切换冰川和星夜主题">
+                <span class="ice">冰川</span><span class="night">星夜</span>
+            </button><section class="card">
+    <h1>登录家庭资产簿</h1>
+    <p class="notice problem" th:if="${param.error}">账号或密码不正确，或该账号已停用。</p>
+    <p class="notice problem" role="status" th:if="${param.stale}">登录页面已过期，已为你刷新。请重新输入账号和密码。</p>
+    <form method="post" th:action="@{/login}" class="fields">
+        <label>登录名 <input name="username" autocomplete="username" required></label>
+        <label>密码 <input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="primary">登录</button>
+    </form>
+</section></main></body>
+</html>

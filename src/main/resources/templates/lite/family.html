@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org" th:replace="~{lite/shell :: page(~{::main})}">
+<main id="family-settings" class="managed-page">
+    <script defer th:src="@{/js/management.js(v=${version})}"></script>
+    <div class="section-head"><div><h2 th:text="${familyName}">家庭成员</h2><p class="muted" th:text="${members.size() + ' 位家庭成员'}"></p></div>
+        <button type="button" class="primary" data-open-dialog="member-add">＋ 添加家庭成员</button>
+    </div>
+    <p id="management-message" role="status"></p>
+    <section id="management-list" class="management-cards" aria-label="家庭成员">
+        <article th:each="member : ${members}" class="card mg-card">
+            <div class="mg-identity"><span class="mg-avatar" aria-hidden="true" th:text="${#strings.substring(member.displayName,0,1)}"></span>
+                <div><h3 th:text="${member.displayName}"></h3><small th:text="${member.username}"></small></div>
+            </div>
+            <p><span class="mg-badge" th:text="${member.roleLabel == 'ADMIN' ? '管理者' : '家庭成员'}"></span></p>
+            <div class="mg-card-footer"><span class="mg-badge" th:classappend="${member.archived ? '' : 'mg-active'}" th:text="${member.archived ? '已停用' : '已启用'}"></span>
+                <button th:if="${member.roleLabel != 'ADMIN'}" type="button" class="secondary" th:attr="data-open-dialog=${'member-' + member.id}">管理成员</button>
+                <small th:if="${member.roleLabel == 'ADMIN'}">当前账号</small>
+            </div>
+            <dialog th:if="${member.roleLabel != 'ADMIN'}" class="management-dialog" th:id="${'member-' + member.id}" th:attr="aria-labelledby=${'member-title-' + member.id}">
+                <header class="section-head"><div><h2 th:id="${'member-title-' + member.id}">管理成员</h2><p class="muted" th:text="${member.displayName + ' · ' + member.username}"></p></div>
+                    <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+                <div class="management-dialog-body">
+                    <form th:unless="${member.archived}" method="post" th:action="@{/settings/family/reset}" class="fields" data-managed-form>
+                        <input type="hidden" name="month" th:value="${month}"><input type="hidden" name="id" th:value="${member.id}">
+                        <label>临时密码（24 小时内有效） <input type="password" autocomplete="new-password" name="password" minlength="10" required></label>
+                        <button class="primary">保存密码</button><p class="notice problem" role="alert" hidden></p>
+                    </form>
+                    <form method="post" th:action="@{/settings/family/status}" class="mg-state" data-managed-form>
+                        <p class="muted" th:text="${member.archived ? '重新启用后，请为成员设置新的临时密码。' : '停用后，该成员无法登录，原有账本记录保留。'}"></p>
+                        <input type="hidden" name="month" th:value="${month}"><input type="hidden" name="id" th:value="${member.id}">
+                        <input type="hidden" name="archived" th:value="${!member.archived}">
+                        <button class="secondary" th:text="${member.archived ? '重新启用' : '停用成员'}"></button>
+                        <p class="notice problem" role="alert" hidden></p>
+                    </form>
+                </div>
+            </dialog>
+        </article>
+    </section>
+    <dialog class="management-dialog" id="member-add" aria-labelledby="member-add-title">
+        <header class="section-head"><div><h2 id="member-add-title">添加家庭成员</h2><p class="muted">初始密码在 24 小时内有效，首次登录时需要修改。</p></div>
+            <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+        <form method="post" th:action="@{/settings/family/add}" class="fields management-dialog-body" data-managed-form>
+            <input type="hidden" name="month" th:value="${month}">
+            <label>姓名 <input name="name" required maxlength="80" autofocus></label>
+            <label>登录名 <input name="username" autocomplete="off" required maxlength="64"></label>
+            <label>初始密码 <input type="password" name="password" autocomplete="new-password" minlength="10" required></label>
+            <p class="notice problem" role="alert" hidden></p>
+            <p class="mg-form-confirmation" role="status" hidden></p>
+            <div class="actions mg-form-wide"><button type="button" class="secondary" data-close-dialog>取消</button><button class="primary">添加成员</button><button class="secondary" data-continue>保存并继续添加</button></div>
+        </form>
+    </dialog>
+</main>
+</html>

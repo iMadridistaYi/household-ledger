@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org" th:replace="~{lite/shell :: page(~{::main})}">
+<main id="expenses" th:with="open=${spending.month().expensesOpen()}">
+    <link rel="stylesheet" th:href="@{/css/expenses.css(v=${version})}">
+    <script defer th:src="@{/js/expenses.js(v=${version})}"></script>
+    <div class="grid three">
+        <article class="card metric hero"><p>本月已确认</p>
+            <strong id="expTotal" th:text="${'¥' + #numbers.formatDecimal(spending.total(),1,'COMMA',2,'POINT')}"></strong>
+            <small th:text="${spending.month().expensesReopened() ? '已重开 · 草稿待重新提交 · 上次提交 ¥' + #numbers.formatDecimal(spending.publishedTotal(),1,'COMMA',2,'POINT') : (open ? '本月尚未提交' : '整月已确认')}"></small>
+        </article>
+        <article class="card metric"><p>待确认金额</p><strong id="expPending"></strong><small id="expCount"></small></article>
+        <article class="card metric"><p>待填账单</p><strong id="expBlank"></strong><small>空白项目暂不计入支出</small></article>
+    </div>
+    <section class="card" id="expLedger" th:attr="data-month=${month},data-revision=${spending.month().revision()},data-url=@{/expenses/batch}">
+        <div class="section-head">
+            <h2 th:text="${month.monthValue + ' 月支出清单'}"></h2>
+            <div class="compact" th:if="${open}">
+                <button class="secondary" id="expLoanOpen" type="button">登记借款还款</button>
+                <button class="secondary" id="expOnce">＋ 临时支出</button>
+                <button class="primary" id="expBatch">确认已填项目</button>
+            </div>
+        </div>
+        <p th:if="${bills.isEmpty()}" class="muted" th:text="${open ? '本月暂无账单。可从页首的支出项目设置添加预设。' : '本月没有支出。'}"></p>
+        <table th:unless="${bills.isEmpty()}" class="bill-table">
+            <thead><tr><th>支出项目</th><th>录入方式</th><th>上月金额</th><th>本月金额（元）</th><th>最近确认</th><th class="table-action" th:if="${open}">操作</th></tr></thead>
+            <tbody>
+            <tr th:each="row : ${bills}" th:attr="data-template=${row.templateId()},data-id=${row.itemId()},data-category=${row.categoryId()},data-name=${row.name()},data-mode=${row.mode()},data-status=${row.status()},data-amount=${row.amount()},data-undo=${row.canUndo()}">
+                <td><b th:text="${row.name()}"></b>
+                    <small class="bill-paid" th:if="${row.loanPaymentId() != null}" th:text="${'还款日 ' + loanPayments[row.loanPaymentId()].paidOn()}"></small></td>
+                <td th:text="${row.mode() == 'FIXED' ? '固定金额' : (row.mode() == 'VARIABLE' ? '每月填写' : (row.mode() == 'REPAYMENT' ? '借款还款' : '临时支出'))}"></td>
+                <td data-title="上月 " th:text="${row.previous() == null ? '—' : #numbers.formatDecimal(row.previous(),1,'COMMA',2,'POINT')}"></td>
+                <td data-title="本月 ">
+                    <input th:if="${open && row.templateId() != null}" class="cost" type="number" inputmode="decimal" step="0.01" min="0"
+                        th:aria-label="${row.name() + ' 本月金额'}" placeholder="待填金额" th:value="${row.status() == 'SKIPPED' ? null : row.amount()}">
+                    <span th:unless="${open && row.templateId() != null}" th:text="${row.status() == 'SKIPPED' ? '—' : #numbers.formatDecimal(row.amount(),1,'COMMA',2,'POINT')}"></span>
+                </td>
+                <td class="bill-record" aria-live="polite"
+                    th:with="item=${row.item()}, known=${item != null and item.confirmedBy() != null and item.confirmedAt() != null}"
+                    th:attr="data-confirmer=${known ? names[item.confirmedBy()] : null},data-confirmed-at=${known ? #temporals.format(item.confirmedAt(),'yyyy-MM-dd HH:mm') : null}">
+                    <div class="bill-stamp">
+                        <span class="bill-status pill">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path class="bill-tick" d="m4 12 5 5L20 6"/>
+                                <g class="bill-clock"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></g>
+                            </svg><span></span>
+                        </span>
+                        <b class="bill-confirmer"></b>
+                    </div>
+                    <small class="bill-time"></small>
+                </td>
+                <td class="table-action" th:if="${open}">
+                    <button class="text-button" data-act="save" th:if="${row.templateId() != null}">确认</button>
+                    <button class="text-button" data-act="skip" th:if="${row.templateId() != null}">本期未发生</button>
+                    <button class="text-button" data-act="edit" th:if="${row.templateId() == null && row.loanPaymentId() == null}">修改</button>
+                    <button class="text-button" type="button" data-act="loan-revoke" th:if="${row.loanPaymentId() != null}"
+                            th:attr="data-payment-id=${row.loanPaymentId()},data-principal=${loanPayments[row.loanPaymentId()].principal()}">撤销还款</button>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+        <p class="muted" th:if="${open}">按回车移至下一行。无支出可填 0，留空可稍后补录。修改本月金额不会改变预设。最近确认显示操作人和北京时间。</p>
+        <div class="section-head">
+            <button type="button" class="text-button" hidden id="expLocate"></button>
+            <strong id="expMessage" role="status"></strong>
+            <form th:if="${open || isAdmin}" method="post" th:action="${open} ? @{/expenses/publish} : @{/expenses/reopen}">
+                <th:block th:replace="~{lite/fields :: context(${spending.month().revision()})}"></th:block>
+                <input th:if="${open}" type="hidden" name="confirmZero" value="false">
+                <button class="primary" id="expPublish" th:text="${open ? '确认整月支出' : '重开本月支出'}" th:disabled="${!spending.pending().isEmpty()}"></button>
+            </form>
+        </div>
+    </section>
+    <div class="grid two">
+        <section class="card">
+            <div class="section-head"><h2>月度支出趋势</h2>
+                <div class="compact">
+                    <select id="expProject" aria-label="支出项目"><option value="">全部项目</option></select>
+                    <select id="expRange" aria-label="趋势范围"><option value="6">近 6 月</option><option value="12" th:selected="${range == 12}">近 12 月</option></select>
+                </div>
+            </div>
+            <div id="expHistory" hidden>
+                <i th:each="point : ${history}" th:attr="data-month=${point.monthStart()},data-total=${point.amount()}"></i>
+                <i th:each="point : ${projects}" th:attr="data-month=${point.monthStart()},data-name=${point.name()},data-total=${point.amount()}"></i>
+            </div>
+            <div class="chart"><canvas id="expTrend" role="img" aria-label="月度支出趋势"></canvas></div>
+            <p class="muted" id="expNote"></p>
+            <details><summary>查看每月金额</summary><div id="expValues"></div></details>
+        </section>
+        <section class="card"><div class="section-head"><h2>支出构成</h2><small>已确认</small></div>
+            <div class="exp-parts"><div class="chart"><canvas id="expPie" role="img" aria-label="支出构成"></canvas></div>
+                <div id="expLegend"></div></div>
+        </section>
+    </div>
+    <dialog class="management-dialog" id="expManager" th:if="${open}" aria-labelledby="expManagerTitle">
+        <header class="section-head">
+            <div><h2 id="expManagerTitle">支出项目设置</h2><p class="muted" th:text="${'从 ' + month + ' 生效，已确认账单保留原金额。'}"></p></div>
+            <button class="secondary" type="button" data-close-dialog aria-label="关闭支出项目设置">×</button>
+        </header>
+        <div id="expManagerBody" class="management-dialog-body">
+            <section id="expPresets">
+                <div class="section-head exp-manager-tools">
+                    <input type="search" id="expPresetSearch" aria-label="搜索支出项目" placeholder="搜索支出项目">
+                    <div class="actions">
+                        <button class="secondary" type="button" id="expTypes">管理支出类型</button>
+                        <button class="primary" type="button" id="expNew">新增支出项目</button>
+                    </div>
+                </div>
+                <div id="expTemplateList">
+                    <div class="exp-preset-row exp-preset-head" aria-hidden="true"><span>支出项目</span><span>支出类型</span><span>录入方式</span><span>扣款周期</span><span>状态</span><span>操作</span></div>
+                    <div th:each="t : ${spending.templates()}" class="exp-preset-row">
+                        <strong class="exp-preset-name" th:text="${t.name()}"></strong>
+                        <div data-label="支出类型">
+                            <span th:if="${t.categoryId() == null}">未分类</span>
+                            <span th:each="type : ${spending.categories()}" th:if="${type.id() == t.categoryId()}" th:text="${type.name()}"></span>
+                        </div>
+                        <div data-label="录入方式">
+                            <span class="mg-badge" th:text="${t.entryMode() == 'VARIABLE' ? '每月填写' : '固定金额'}"></span>
+                            <small th:if="${t.entryMode() != 'VARIABLE'}" th:text="${'¥' + #numbers.formatDecimal(t.amount(),1,'COMMA',2,'POINT')}"></small>
+                        </div>
+                        <div data-label="扣款周期" th:switch="${t.cycle()}">
+                            <span th:case="'MONTHLY'">每月</span><span th:case="'QUARTERLY'">每季度</span>
+                            <span th:case="'HALF_YEARLY'">每半年</span><span th:case="'YEARLY'">每年</span>
+                            <span th:case="*">自选月份 <small th:text="${t.customMonths()}"></small></span>
+                        </div>
+                        <span class="mg-badge" th:classappend="${t.enabled() ? 'mg-active' : ''}" th:text="${t.enabled() ? '启用' : '停用'}"></span>
+                        <button type="button" class="secondary" data-act="template" th:attr="data-id=${t.id()},data-name=${t.name()},data-category=${t.categoryId()},data-mode=${t.entryMode()},data-amount=${t.amount()},data-cycle=${t.cycle()},data-custom=${t.customMonths()},data-enabled=${t.enabled()},aria-label=${'编辑 ' + t.name()}">编辑</button>
+                    </div>
+                    <p class="muted" id="expNoPresets" th:hidden="${!spending.templates().isEmpty()}">没有符合条件的支出项目。</p>
+                </div>
+            </section>
+            <section id="expCategoryPanel" hidden>
+                <div class="section-head exp-manager-tools"><h3>支出类型</h3>
+                    <div class="actions">
+                        <button class="secondary" type="button" id="expBackPresets">返回项目设置</button>
+                        <button class="primary" type="button" data-open-dialog="expCategoryDialog">新增支出类型</button>
+                    </div>
+                </div>
+                <div id="expCategoryList" class="management-cards">
+                    <article class="card" th:each="type : ${spending.categories()}">
+                        <h3 th:text="${type.name()}"></h3>
+                        <small th:text="${(expenseCategoryCounts[type.id()] ?: 0) + ' 个预设项目'}"></small>
+                    </article>
+                    <p class="muted" th:if="${spending.categories().isEmpty()}">还没有支出类型。</p>
+                </div>
+            </section>
+        </div>
+        <footer class="section-head"><p id="expManagerMessage" role="status"></p><button type="button" class="secondary" data-close-dialog>完成</button></footer>
+    </dialog>
+    <dialog class="management-dialog" id="expCategoryDialog" th:if="${open}" aria-labelledby="expCategoryTitle">
+        <header class="section-head"><h2 id="expCategoryTitle">新增支出类型</h2><button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+        <form method="post" th:action="@{/expenses/category}" class="fields">
+            <th:block th:replace="~{lite/fields :: context(${spending.month().revision()})}"></th:block>
+            <label>类型名称 <input required maxlength="80" name="name" autofocus></label>
+            <p class="notice problem" role="alert" hidden></p>
+            <div class="actions"><button type="button" class="secondary" data-close-dialog>取消</button><button class="primary">保存类型</button></div>
+        </form>
+    </dialog>
+    <dialog class="release-dialog" id="expDialog" th:if="${open}" aria-labelledby="expTitle">
+        <div class="section-head"><h2 id="expTitle">新增支出项目</h2><button class="secondary" id="expClose" aria-label="关闭">×</button></div>
+        <form method="post" th:action="@{/expenses/template}" th:attr="data-once=@{/expenses/item}">
+            <th:block th:replace="~{lite/fields :: context(${spending.month().revision()})}"></th:block>
+            <input name="id" type="hidden">
+            <div class="fields">
+                <label>项目名称<input name="name" required maxlength="80" placeholder="如招商银行信用卡"></label>
+                <th:block th:replace="~{lite/fields :: category(null)}"></th:block>
+            </div>
+            <div class="exp-modes">
+                <label><input type="radio" name="entryMode" value="FIXED" checked>固定金额</label>
+                <label><input type="radio" name="entryMode" value="VARIABLE">每月填写</label>
+                <label><input type="radio" name="entryMode" value="ONCE">仅本月</label>
+            </div>
+            <p class="muted" id="expHint"></p>
+            <div class="fields">
+                <label>金额（元）<input name="amount" type="number" inputmode="decimal" step=".01" min="0" required></label>
+                <label>扣款周期<select name="cycle">
+                    <option value="MONTHLY">每月</option><option value="QUARTERLY">每季度</option>
+                    <option value="HALF_YEARLY">每半年</option><option value="YEARLY">每年</option><option value="CUSTOM">自选月份</option>
+                </select></label>
+                <label>自选月份<input name="custom" maxlength="35" placeholder="如 1,4,7,10"></label>
+            </div>
+            <div class="section-head">
+                <label><input type="checkbox" name="enabled" value="true" checked>从当前月份启用</label>
+                <div class="actions"><button type="button" class="secondary" data-close-dialog>取消</button>
+                    <button id="expSaveNext" class="secondary" type="submit" hidden>保存并编辑下一项</button>
+                    <button class="primary">保存项目</button></div>
+            </div>
+            <p class="notice problem" role="alert" hidden></p>
+        </form>
+    </dialog>
+    <dialog class="management-dialog loan-action" id="expLoanDialog" th:if="${open}" aria-labelledby="expLoanTitle">
+        <header class="section-head"><h2 id="expLoanTitle">登记借款还款</h2><button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+        <form method="post" th:action="@{/expenses/loan/repay}" class="fields">
+            <th:block th:replace="~{lite/fields :: context(${spending.month().revision()})}"></th:block>
+            <label>关联借款 <select name="accountId" required>
+                <option value="">请选择借款账户</option>
+                <option th:each="loan : ${loanChoices}" th:value="${loan.id()}" th:attr="data-remaining=${loan.remaining()}"
+                        th:text="${loan.name() + ' · 欠 ' + (loan.creditor() ?: '未填写对象')}"></option>
+            </select></label>
+            <label>实际付款日 <input name="paidOn" type="date" required th:min="${loanFirstDay}" th:max="${loanLastDay}" th:value="${loanLastDay}"></label>
+            <label>实际支付金额（元） <input name="amount" type="number" inputmode="decimal" minlength="1" min=".01" step=".01" required></label>
+            <label>备注（选填） <input name="note" maxlength="120"></label>
+            <details><summary>这次还款含利息（选填）</summary>
+                <label>其中利息（元） <input name="interest" type="number" inputmode="decimal" min="0" step=".01"></label>
+            </details>
+            <p class="muted" id="expLoanEffect" role="status">请选择借款并填写金额。</p>
+            <p class="notice problem" role="alert" hidden></p>
+            <div class="actions mg-form-wide"><button type="button" class="secondary" data-close-dialog>取消</button>
+                <button class="primary" id="expLoanSubmit">确认还款</button></div>
+        </form>
+    </dialog>
+    <dialog class="management-dialog loan-action" id="expLoanUndo" th:if="${open}" aria-labelledby="expLoanUndoTitle">
+        <header class="section-head"><h2 id="expLoanUndoTitle">撤销还款</h2><button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+        <form method="post" th:action="@{/expenses/loan/revoke}" class="fields">
+            <th:block th:replace="~{lite/fields :: context(${spending.month().revision()})}"></th:block>
+            <input type="hidden" name="paymentId">
+            <p id="expLoanUndoEffect"></p>
+            <p class="notice problem" role="alert" hidden></p>
+            <div class="actions mg-form-wide"><button type="button" class="secondary" data-close-dialog>取消</button>
+                <button class="primary">确认撤销</button></div>
+        </form>
+    </dialog>
+</main>
+</html>

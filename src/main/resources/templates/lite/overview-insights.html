@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<th:block th:fragment="insights">
+    <div class="grid two ov-insights">
+        <section class="card ov-insight" id="loan-progress">
+            <div class="section-head"><h2>借款偿还进度</h2>
+                <button class="text-button" th:unless="${repayments.rows().isEmpty()}" data-open-dialog="repay-dialog">逐笔查看 ›</button>
+            </div>
+            <div class="ov-feature" th:unless="${repayments.rows().isEmpty()}">
+                <div><strong th:text="${repayments.progress()}"></strong><small>已还本金占比</small></div>
+                <div class="ov-loan-bar">
+                    <div class="section-head">
+                        <small th:text="${'已还 ¥' + #numbers.formatDecimal(repayments.paid(),1,'COMMA',2,'POINT')}"></small>
+                        <small th:text="${'已结清 ' + repayments.closed() + ' / ' + repayments.rows().size() + ' 笔'}"></small>
+                    </div>
+                    <progress aria-label="借款偿还进度" th:max="${repayments.original()}" th:value="${repayments.paid()}"></progress>
+                </div>
+            </div>
+            <p class="muted" th:if="${repayments.rows().isEmpty()}">本期暂无已登记本金的借款。信用卡等其他负债仍计入总负债。</p>
+            <div class="ov-figures" th:unless="${repayments.rows().isEmpty()}">
+                <div><small>初始本金</small><b th:text="${repayments.original() == null ? '—' : '¥' + #numbers.formatDecimal(repayments.original(),1,'COMMA',2,'POINT')}"></b></div>
+                <div><small>剩余本金</small><b th:text="${repayments.remaining() == null ? '—' : '¥' + #numbers.formatDecimal(repayments.remaining(),1,'COMMA',2,'POINT')}"></b></div>
+                <div><small>本年已还本金</small><b th:text="${repayments.year() == null ? '—' : '¥' + #numbers.formatDecimal(repayments.year(),1,'COMMA',2,'POINT')}"></b></div>
+            </div>
+        </section>
+        <section class="card ov-insight" id="year-growth">
+            <div class="section-head"><h2>本年净资产增长</h2>
+                <button class="text-button" data-open-dialog="goal-choice" th:text="${goal.amount()==null?'设置目标 ›':'修改目标 ›'}"></button>
+            </div>
+            <div class="ov-feature">
+                <div th:if="${growth.increase() != null}">
+                    <strong th:class="${growth.increase().signum() < 0 ? 'ov-negative' : 'flow-ok'}" th:text="${growth.increase() == null ? '—' : (growth.increase().signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(growth.increase(),1,'COMMA',2,'POINT')}"></strong>
+                    <small th:text="${'截至 ' + growth.end().monthValue + ' 月 · ' + (growth.base().signum() > 0 ? '较' + growth.basis() + ' ' + growth.percent() : '起点非正，不计算增长率')}"></small>
+                </div>
+                <p class="muted" th:if="${growth.increase() == null}" th:text="${growth.start() == null ? '提交首次盘点后建立增长基准。' : '以 ' + growth.start() + ' 为起点，下一次提交后显示增长。'}"></p>
+                <div class="ov-bars" aria-label="本年各月已提交净资产">
+                    <i th:each="row : ${growth.rows()}" th:class="${row.net() == null ? 'ov-gap' : (row.net().signum() < 0 ? 'ov-down' : '')}"
+                       th:data-height="${row.height()}" th:title="${row.month() + (row.net() == null ? ' 未提交' : ' · ¥' + #numbers.formatDecimal(row.net(),1,'COMMA',2,'POINT'))}"></i>
+                </div>
+            </div>
+            <div class="plan-goal">
+                <div class="section-head">
+                    <b th:text="${goal.amount()==null?'尚未设置目标':progress==null?'等待盘点':(progress.percent().signum()<0?'增长为负 · ':'已完成 ')+progress.percent()+'%'}"></b>
+                    <button class="text-button" data-open-dialog="growth-dialog">逐月查看 ›</button>
+                </div>
+                <progress th:if="${progress!=null}" max="100" th:value="${progress.width()}"></progress>
+                <div class="section-head" th:if="${goal.amount()!=null}">
+                    <small th:text="|目标增长 ¥${#numbers.formatDecimal(goal.amount(),1,'COMMA',2,'POINT')}|"></small>
+                    <small th:if="${progress!=null}" th:text="|${progress.difference().signum()<0?'还差':(progress.difference().signum()==0?'已达标 · 差额':'已达标 · 超出')} ¥${#numbers.formatDecimal(progress.difference().abs(),1,'COMMA',2,'POINT')}|"></small>
+                </div>
+            </div>
+            <div class="ov-figures" th:if="${growth.increase() != null}">
+                <div><small th:text="${growth.basis() + '净资产'}"></small><b th:text="${growth.base() == null ? '—' : '¥' + #numbers.formatDecimal(growth.base(),1,'COMMA',2,'POINT')}"></b></div>
+                <div><small th:text="${growth.end().monthValue + ' 月净资产'}"></small><b th:text="${growth.last() == null ? '—' : '¥' + #numbers.formatDecimal(growth.last(),1,'COMMA',2,'POINT')}"></b></div>
+                <div><small>月均增长</small><b th:text="${growth.average() == null ? '—' : (growth.average().signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(growth.average(),1,'COMMA',2,'POINT')}"></b></div>
+            </div>
+            <small th:if="${assetReopened}">已重开，仍按上次提交金额计算。</small>
+        </section>
+    </div>
+    <dialog class="management-dialog" id="goal-choice" aria-labelledby="goal-title">
+        <header class="section-head"><h2 id="goal-title" th:text="|${month.year} 年净资产增长目标|"></h2>
+            <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button></header>
+        <form method="post" th:action="@{/overview/growth-goal}" class="management-dialog-body plan-form">
+            <input type="hidden" name="month" th:value="${month}">
+            <input type="hidden" name="revision" th:value="${goal.revision()}">
+            <label>今年希望增加多少净资产（元）<input name="amount" inputmode="decimal" pattern="[0-9]{1,16}([.][0-9]{1,2})?" th:value="${goal.amount()}" placeholder="留空保存可取消目标"></label>
+            <small th:if="${growth.base()!=null}" th:text="|起点 ${growth.start()} · 净资产 ¥${#numbers.formatDecimal(growth.base(),1,'COMMA',2,'POINT')}|"></small>
+            <b id="goal-total" aria-live="polite" th:attr="data-base=${growth.base()}"></b>
+            <small>全家共享，按已提交的盘点计算。留空保存可取消本年目标。</small>
+            <div class="actions"><button type="button" class="secondary" data-close-dialog>取消</button><button class="primary">保存目标</button></div>
+        </form>
+    </dialog>
+    <dialog class="management-dialog ov-dialog ov-data" id="repay-dialog" aria-labelledby="repay-title" th:unless="${repayments.rows().isEmpty()}">
+        <header class="section-head">
+            <h2 id="repay-title">借款偿还进度</h2>
+            <button class="secondary" type="button" data-close-dialog aria-label="关闭">×</button>
+        </header>
+        <div class="management-dialog-body">
+            <table><thead><tr><th scope="col">借款</th><th scope="col">初始本金</th><th scope="col">累计已还</th><th scope="col">本年已还</th><th scope="col">剩余本金</th><th scope="col">进度</th></tr></thead>
+            <tbody><tr th:each="row : ${repayments.rows()}">
+                <td data-label="借款" th:text="${row.loan().name()}"></td>
+                <td data-label="初始本金" th:text="${row.loan().opening() == null ? '—' : '¥' + #numbers.formatDecimal(row.loan().opening(),1,'COMMA',2,'POINT')}"></td>
+                <td data-label="累计已还" th:text="${row.loan().paid() == null ? '—' : '¥' + #numbers.formatDecimal(row.loan().paid(),1,'COMMA',2,'POINT')}"></td>
+                <td data-label="本年已还" th:text="${row.loan().thisYear() == null ? '—' : '¥' + #numbers.formatDecimal(row.loan().thisYear(),1,'COMMA',2,'POINT')}"></td>
+                <td data-label="剩余本金" th:text="${row.loan().remaining() == null ? '—' : '¥' + #numbers.formatDecimal(row.loan().remaining(),1,'COMMA',2,'POINT')}"></td>
+                <td data-label="进度" th:text="${row.progress()}"></td>
+            </tr></tbody></table>
+            <p class="muted">仅统计所选月生效的借款，含已结清的借款。停用当月起不再计入。已还本金不含利息和已撤销的还款。总负债还包括房贷、车贷、信用卡等其他负债。</p>
+        </div>
+    </dialog>
+    <dialog class="management-dialog ov-dialog ov-data" id="growth-dialog" aria-labelledby="growth-title" >
+        <header class="section-head">
+            <h2 id="growth-title">本年净资产增长</h2>
+            <button class="secondary" type="button" data-close-dialog aria-label="关闭">×</button>
+        </header>
+        <div class="management-dialog-body">
+            <p class="muted" th:if="${growth.start() != null}" th:text="${'起点 ' + growth.start() + ' · ¥' + #numbers.formatDecimal(growth.base(),1,'COMMA',2,'POINT')}"></p>
+            <table><thead><tr><th scope="col">月份</th><th scope="col">净资产</th><th scope="col">较上月</th><th scope="col">较起点</th></tr></thead>
+            <tbody><tr th:each="row : ${growth.rows()}">
+                <td data-label="月份" th:text="${row.month() + (row.reopened() ? ' · 重开前' : (row.net() == null ? ' · 未提交' : ''))}"></td>
+                <td data-label="净资产" th:text="${row.net() == null ? '—' : '¥' + #numbers.formatDecimal(row.net(),1,'COMMA',2,'POINT')}"></td>
+                <td data-label="较上月" th:text="${row.delta() == null ? '—' : (row.delta().signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(row.delta(),1,'COMMA',2,'POINT')}"></td>
+                <td data-label="较起点" th:text="${row.cumulative() == null ? '—' : (row.cumulative().signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(row.cumulative(),1,'COMMA',2,'POINT')}"></td>
+            </tr></tbody></table>
+            <p class="muted">按已提交盘点计算，缺去年 12 月时从今年首次提交的月份算起。月均增长按起止月份间隔计算。起点净资产非正时不计算增长率。</p>
+        </div>
+    </dialog>
+    <dialog class="management-dialog ov-dialog ov-data" id="moves-dialog" aria-labelledby="moves-title" th:if="${netChange != null}">
+        <header class="section-head">
+            <h2 id="moves-title">账户余额变动</h2>
+            <button class="secondary" type="button" data-close-dialog aria-label="关闭">×</button>
+        </header>
+        <div class="management-dialog-body">
+            <table><thead><tr><th scope="col">账户</th><th scope="col">上月余额</th><th scope="col">本月余额</th><th scope="col">余额变化</th></tr></thead>
+            <tbody><tr th:each="row : ${changes}">
+                <td data-label="账户" th:text="${row.name() + (row.debt() ? '（负债）' : '')}"></td>
+                <td data-label="上月余额" th:text="${row.previous() == null ? '—' : '¥' + #numbers.formatDecimal(row.previous(),1,'COMMA',2,'POINT')}"></td>
+                <td data-label="本月余额" th:text="${row.current() == null ? '—' : '¥' + #numbers.formatDecimal(row.current(),1,'COMMA',2,'POINT')}"></td>
+                <td data-label="余额变化" th:text="${row.delta() == null ? row.note() : (row.delta().signum() > 0 ? '+' : '') + '¥' + #numbers.formatDecimal(row.delta(),1,'COMMA',2,'POINT')}"></td>
+            </tr></tbody></table>
+            <p class="muted">按变动金额的绝对值排序。负债余额减少会增加净资产。账户余额受转账、估值和收支等影响，不能直接当作收益。</p>
+        </div>
+    </dialog>
+</th:block>
+</html>

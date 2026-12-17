@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: household
+  datasource:
+    url: jdbc:mysql://${HOUSEHOLD_DB_HOST:localhost}:${HOUSEHOLD_DB_PORT:3306}/${HOUSEHOLD_DB_NAME:household}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=utf8&allowPublicKeyRetrieval=true
+    username: ${HOUSEHOLD_DB_USER:household}
+    password: ${HOUSEHOLD_DB_PASSWORD}
+  sql:
+    init:
+      mode: always
+  servlet:
+    multipart:
+      max-file-size: 32MB
+      max-request-size: 34MB
+server:
+  port: ${PORT:8080}
+  servlet:
+    session:
+      cookie:
+        name: HOUSEHOLD_LEDGER_SESSION
+        http-only: true
+        same-site: lax
+  error:
+    include-message: never
+mybatis:
+  configuration:
+    map-underscore-to-camel-case: true
+household:
+  online-gold: ${HOUSEHOLD_ONLINE_GOLD:false}
+  setup-token: ${HOUSEHOLD_SETUP_TOKEN:}
+  backup-dir: ${HOUSEHOLD_BACKUP_DIR:./data/backups}

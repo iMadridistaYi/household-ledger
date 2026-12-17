@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<body>
+<form th:fragment="form(a)" method="post" th:action="@{/settings/accounts/save}" class="fields account-form" data-managed-form>
+    <th:block th:replace="~{lite/fields :: context(${state.revision()})}"></th:block>
+    <input th:if="${a != null}" type="hidden" name="id" th:value="${a.id()}">
+    <label>账户名称 <input name="name" required maxlength="80" th:value="${a == null ? '' : a.name()}"></label>
+    <label>账户类型 <select name="kind" th:disabled="${a != null}">
+        <option th:each="kind : ${kinds}" th:value="${kind.name()}" th:text="${kind.label()}" th:selected="${a != null && a.kind() == kind.name()}"></option>
+    </select></label>
+    <label>归属 <select name="ownerId"><option value="">共同</option>
+        <option th:each="person : ${members}" th:value="${person.id}" th:text="${person.displayName}" th:selected="${a != null && a.ownerId() == person.id}"></option>
+    </select></label>
+    <label data-kinds="WEALTH_GOLD">持有渠道 <input name="channel" maxlength="45" placeholder="例如浙商银行 App" th:value="${a == null ? '' : a.channel()}"></label>
+    <label data-kinds="WEALTH_GOLD">另收的赎回手续费（%） <input name="feePercent" type="number" min="0" max="100" step="0.0001" placeholder="仅在确认费率时填写" th:value="${a == null ? null : a.feePercent()}"></label>
+    <label data-kinds="LOAN MORTGAGE CAR_LOAN CREDIT_CARD"><span data-creditor-label>债权人</span> <input name="counterparty" maxlength="80" th:value="${a == null ? '' : a.counterparty()}"></label>
+    <label data-kinds="LOAN MORTGAGE CAR_LOAN CREDIT_CARD">年利率（%） <input name="annualInterestPercent" type="number" min="0" max="100" step="0.0001" th:value="${a == null ? null : a.annualInterestPercent()}"></label>
+    <label data-kinds="LOAN MORTGAGE CAR_LOAN CREDIT_CARD">还款日 <input name="nextPaymentDate" type="date" th:value="${a == null ? null : a.nextPaymentDate()}"></label>
+    <th:block th:if="${a == null || loanBalances[a.id()] == null}">
+        <label data-kinds="LOAN">登记时尚欠本金（元） <input name="loanOpening" type="number" inputmode="decimal" min="0.01" step=".01"
+                 th:placeholder="${a == null ? '填登记日尚欠的本金' : '留空可继续手动盘点'}"></label>
+        <label data-kinds="LOAN">登记日期 <input name="loanOpenedOn" type="date" th:min="${month.atDay(1)}"
+                 th:max="${month == currentMonth ? loanToday : month.atEndOfMonth()}"
+                 th:value="${a == null ? (month == currentMonth ? loanToday : month.atDay(1)) : null}"></label>
+        <p class="muted" data-kinds="LOAN" th:text="${a == null ? '如果已经还过一部分，请填写登记日仍欠的本金。' : '填写尚欠本金和登记日期后，可在支出登记还款。原来已提交的盘点保持不变。'}"></p>
+    </th:block>
+    <details data-loan-terms data-kinds="LOAN"><summary>更多信息（选填）</summary><div class="fields"></div></details>
+    <label data-kinds="INSURANCE">生存金领取日期 <input name="benefitDate" type="date" th:value="${a == null ? null : a.benefitDate()}"></label>
+    <label data-kinds="INSURANCE">生存金领取金额（元） <input name="benefitAmount" type="number" min="0" step="0.01" th:value="${a == null ? null : a.benefitAmount()}"></label>
+    <div class="mg-form-wide" data-kinds="CASH STOCK FUND PROPERTY INSURANCE GOLD WEALTH_GOLD RECEIVABLE OTHER">
+        <label th:replace="~{lite/cash-assets :: rule(${a == null ? null : a.cashRule()})}"></label>
+    </div>
+    <p class="notice problem" role="alert" hidden></p>
+    <p class="mg-form-confirmation" role="status" hidden></p>
+    <div class="actions mg-form-wide">
+        <button type="button" class="secondary" data-close-dialog>取消</button>
+        <button class="primary">保存账户</button>
+        <button th:if="${a == null}" class="secondary" data-continue>保存并继续添加</button>
+    </div>
+</form>
+</body>
+</html>

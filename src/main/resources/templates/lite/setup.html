@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>首次设置 · 家庭资产簿</title><link rel="stylesheet" th:href="@{/css/lite.css}">    <script th:src="@{/js/theme.js(v=${version})}"></script>
+    <link rel="stylesheet" th:href="@{/css/glass.css(v=${version})}">
+</head>
+<body><main class="workspace mode"><button type="button" id="themeSwitch" class="text-button" aria-label="切换冰川和星夜主题">
+                <span class="ice">冰川</span><span class="night">星夜</span>
+            </button><section class="card">
+    <h1>创建家庭</h1>
+    <p class="notice problem" th:if="${problem}" th:text="${problem}"></p>
+    <p class="notice problem" role="alert" th:if="${param.stale}">设置页面的会话已失效，请在当前页面重新填写并提交。请确保浏览器允许本机站点使用 Cookie。</p>
+    <form method="post" th:action="@{/setup}" class="fields">
+        <p class="muted">口令由部署者在本机生成，见项目目录 .env 中的 HOUSEHOLD_SETUP_TOKEN。请勿使用银行密码。</p>
+        <label>部署设置口令 <input type="password" name="token" autocomplete="off" required></label>
+        <label>家庭名称 <input name="family" required maxlength="80"></label>
+        <label>管理者姓名 <input name="name" required maxlength="80"></label>
+        <label>管理者登录名（使用英文字母或数字） <input name="username" autocomplete="username" required maxlength="64" minlength="3" pattern="[A-Za-z0-9_.\-]{3,64}"></label>
+        <label>管理者密码 <input type="password" name="password" autocomplete="new-password" minlength="10" required></label>
+        <button class="primary">创建家庭</button>
+    </form>
+    <a th:href="@{/setup/restore}">从新版备份恢复</a>
+</section></main></body>
+</html>

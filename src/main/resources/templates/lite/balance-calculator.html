@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<body>
+<button th:fragment="trigger(account, previous)" type="button" class="text-button inv-calc-trigger"
+        th:attr="data-account=${account},data-previous=${previous},aria-label=${'打开' + account + '余额计算器'}"
+        aria-haspopup="dialog" aria-controls="inv-calculator" aria-expanded="false">
+    <svg th:replace="~{lite/balance-calculator :: icon}"></svg>
+</button>
+<svg th:fragment="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"
+     stroke-linecap="round" stroke-linejoin="round">
+    <rect x="5" y="2.5" width="14" height="19" rx="2"/>
+    <path d="M8 6h8M8 10h2m4 0h2m-8 4h2m4 0h2m-8 4h2m4 0h2"/>
+</svg>
+<dialog id="inv-calculator" th:fragment="panel" aria-labelledby="inv-calc-title" aria-describedby="inv-calc-account">
+    <div class="inv-calc-header">
+        <div>
+            <h2 id="inv-calc-title"><svg th:replace="~{lite/balance-calculator :: icon}"></svg>余额计算器</h2>
+            <p id="inv-calc-account" class="muted"></p>
+        </div>
+        <button type="button" class="text-button" data-calc-close aria-label="关闭计算器">×</button>
+    </div>
+    <div class="inv-calc-display">
+        <div class="inv-calc-meta">
+            <label for="inv-calc-formula">算式</label>
+            <button type="button" id="inv-calc-previous" class="text-button" hidden>带入上月余额</button>
+        </div>
+        <input id="inv-calc-formula" maxlength="80" inputmode="none" autocomplete="off" spellcheck="false"
+               placeholder="输入算式" autofocus>
+        <output id="inv-calc-result" for="inv-calc-formula" aria-live="polite">¥—</output>
+    </div>
+    <div class="inv-calc-keys" aria-label="计算器按键">
+        <button th:each="key : ${ {'清空','⌫','(',')','7','8','9','÷','4','5','6','×','1','2','3','−','0','.','=','+'} }"
+                type="button" th:attr="data-key=${key},aria-label=${key == '⌫' ? '退格' : null}"
+                th:classappend="${keyStat.index < 4 ? 'calc-tool' : ('÷×−=+'.contains(key) ? 'calc-op' : '')}"
+                th:text="${key}"></button>
+    </div>
+    <div class="inv-calc-actions">
+        <button type="button" class="secondary" data-calc-close>取消</button>
+        <button type="button" id="inv-calc-apply" class="primary" disabled>填入本月余额</button>
+    </div>
+    <p class="muted inv-calc-help">回车填入 · Esc 关闭</p>
+</dialog>
+</body>
+</html>
