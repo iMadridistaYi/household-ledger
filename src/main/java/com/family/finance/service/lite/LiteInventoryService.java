@@ -255,10 +255,52 @@ public class LiteInventoryService {
     @Transactional
     public void deactivate(long family, long member, YearMonth month, long revision, long id) {
         var state = open(family, month, revision);
-        managedAccount(family, member, state, id);
-        inventory.deactivate(family, id, state.monthStart());
-        inventory.deleteDraft(family, state.monthStart(), state.assetDraft(), id);
-        months.touch(family, state.monthStart());
+        var account = managedAccount(family, member, state, id);
+        var date = state.monthStart();
+        // Extend the next pause backwards without losing its planned resumption.
+        var next = inventory.nextPause(family, id, date);
+        checkPublished(family, date, next == null ? account.inactiveMonth() : next.pausedFrom());
+        if (next == null) {
+            inventory.setInactiveMonth(family, id, date);
+        } else {
+            inventory.removePause(family, id, next.pausedFrom());
+            inventory.addPause(family, id, date, next.resumedFrom());
+        }
+        inventory.deleteDraft(family, date, state.assetDraft(), id);
+        months.touchFrom(family, date);
+    }
+
+    private void checkPublished(long family, LocalDate date, LocalDate until) {
+        var conflict = inventory.firstPublished(family, date, until);
+        if (conflict != null) throw new IllegalArgumentException(
+                "此操作会改变 " + YearMonth.from(conflict) + " 已提交的盘点，请选择更晚的月份。");
+    }
+
+    @Transactional
+    public void resume(long family, YearMonth month, long revision, long id, String fingerprint) {
+        var state = open(family, month, revision);
+        var date = state.monthStart();
+        var account = inventory.lockAccount(family, id);
+        if (account == null || !Kind.valueOf(account.kind()).debt() || date.isBefore(account.firstMonth()))
+            throw notFound();
+        var stamp = loans.accountFingerprint(family, id);
+        if (stamp == null || !stamp.equals(fingerprint))
+            throw new IllegalArgumentException("账户已变化，请刷新后重试。");
+        var next = inventory.nextPause(family, id, date);
+        LocalDate start;
+        if (next != null && !next.pausedFrom().isAfter(date)) {
+            start = next.pausedFrom();
+            checkPublished(family, date, next.resumedFrom());
+            inventory.removePause(family, id, start);
+        } else {
+            start = account.inactiveMonth();
+            if (start == null || date.isBefore(start)) throw new IllegalArgumentException("该月账户未停用。");
+            checkPublished(family, date, null);
+            inventory.setInactiveMonth(family, id, null);
+        }
+        if (start.isBefore(date)) inventory.addPause(family, id, start, date);
+        inventory.requireReview(family, id, date, state.assetDraft());
+        months.touchFrom(family, date);
     }
 
     @Transactional
@@ -373,7 +415,12 @@ public class LiteInventoryService {
 
     public List<Account> accounts(long family, YearMonth month) {
         LiteMonths.valid(month);
-        return inventory.all(family);
+        var pauses = inventory.paused(family, month.atDay(1)).stream().collect(Collectors.toMap(
+                LiteInventoryMapper.Pause::accountId, LiteInventoryMapper.Pause::pausedFrom));
+        return inventory.all(family).stream().map(a -> !pauses.containsKey(a.id()) ? a :
+                new Account(a.id(), a.ownerId(), a.name(), a.kind(), a.firstMonth(), pauses.get(a.id()),
+                        a.channel(), a.feePercent(), a.counterparty(), a.annualInterestPercent(),
+                        a.nextPaymentDate(), a.benefitDate(), a.benefitAmount(), a.cashRule())).toList();
     }
 
     private Month open(long family, YearMonth month, long revision) {
@@ -392,6 +439,7 @@ public class LiteInventoryService {
     private Account activeAccount(long family, Month state, long id) {
         var account = inventory.lockAccount(family, id);
         if (account == null || state.monthStart().isBefore(account.firstMonth())
+                || inventory.isPaused(family, id, state.monthStart())
                 || (account.inactiveMonth() != null && !state.monthStart().isBefore(account.inactiveMonth()))) throw notFound();
         return account;
     }

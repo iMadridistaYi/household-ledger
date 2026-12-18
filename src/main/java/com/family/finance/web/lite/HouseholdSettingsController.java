@@ -148,6 +148,24 @@ public class HouseholdSettingsController {
                 () -> inventory.deactivate(me.getFamilyId(), 0, YearMonth.parse(month), revision, id));
     }
 
+    @PostMapping("/settings/accounts/resume")
+    String resume(@AuthenticationPrincipal MemberPrincipal me, @RequestParam String month,
+                  @RequestParam long revision, @RequestParam long id, @RequestParam String fingerprint,
+                  RedirectAttributes redirect) {
+        if (!me.isAdmin()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return save("/settings/accounts", month, redirect,
+                () -> inventory.resume(me.getFamilyId(), YearMonth.parse(month), revision, id, fingerprint));
+    }
+
+    @PostMapping("/settings/accounts/delete")
+    String deleteAccount(@AuthenticationPrincipal MemberPrincipal me, @RequestParam String month,
+                         @RequestParam long revision, @RequestParam long id, @RequestParam String fingerprint,
+                         RedirectAttributes redirect) {
+        if (!me.isAdmin()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return save("/settings/accounts", month, redirect,
+                () -> deletion.delete(me.getFamilyId(), YearMonth.parse(month), revision, id, fingerprint, false));
+    }
+
     @PostMapping("/settings/accounts/delete-loan")
     String deleteLoan(@AuthenticationPrincipal MemberPrincipal me, @RequestParam String month,
                       @RequestParam long revision, @RequestParam long id, @RequestParam String fingerprint,

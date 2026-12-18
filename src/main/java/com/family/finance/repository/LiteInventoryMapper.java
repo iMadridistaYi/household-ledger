@@ -60,8 +60,39 @@ public interface LiteInventoryMapper {
 
 
     @Select("SELECT " + ACCOUNT_COLUMNS + " FROM lite_account WHERE family_id=#{familyId} "
-            + "AND first_month<=#{month} AND (inactive_month IS NULL OR inactive_month>#{month}) ORDER BY id")
+            + "AND first_month<=#{month} AND (inactive_month IS NULL OR inactive_month>#{month}) "
+            + "AND NOT EXISTS (SELECT 1 FROM lite_account_pause p WHERE p.family_id=lite_account.family_id "
+            + "AND p.account_id=lite_account.id AND #{month}>=p.paused_from AND #{month}<p.resumed_from) ORDER BY id")
     List<Account> active(@Param("familyId") long familyId, @Param("month") LocalDate month);
+
+    record Pause(long accountId, LocalDate pausedFrom, LocalDate resumedFrom) {}
+
+    @Select("SELECT account_id,paused_from,resumed_from FROM lite_account_pause WHERE family_id=#{family} "
+            + "AND account_id=#{id} AND resumed_from>#{month} ORDER BY paused_from LIMIT 1")
+    Pause nextPause(long family, long id, LocalDate month);
+
+    @Select("SELECT account_id,paused_from,resumed_from FROM lite_account_pause WHERE family_id=#{family} "
+            + "AND paused_from<=#{month} AND resumed_from>#{month}")
+    List<Pause> paused(long family, LocalDate month);
+
+    default boolean isPaused(long family, long id, LocalDate month) {
+        var pause = nextPause(family,id,month);
+        return pause != null && !pause.pausedFrom().isAfter(month);
+    }
+
+    @Select("SELECT MIN(month_start) FROM lite_month WHERE family_id=#{family} AND month_start>#{month} "
+            + "AND (#{until} IS NULL OR month_start<#{until}) AND asset_published IS NOT NULL")
+    LocalDate firstPublished(long family, LocalDate month, LocalDate until);
+
+    @Insert("INSERT INTO lite_account_pause(family_id,account_id,paused_from,resumed_from) "
+            + "VALUES(#{family},#{id},#{start},#{end})")
+    void addPause(long family, long id, LocalDate start, LocalDate end);
+
+    @Delete("DELETE FROM lite_account_pause WHERE family_id=#{family} AND account_id=#{id} AND paused_from=#{start}")
+    void removePause(long family, long id, LocalDate start);
+
+    @Delete("DELETE FROM lite_account_pause WHERE family_id=#{family} AND account_id=#{id}")
+    void removePauses(long family, long id);
 
     @Select("SELECT " + ACCOUNT_COLUMNS + " FROM lite_account WHERE family_id=#{familyId} ORDER BY id")
     List<Account> all(@Param("familyId") long familyId);
@@ -99,12 +130,16 @@ public interface LiteInventoryMapper {
                            @Param("version") int version);
 
     @Update("UPDATE lite_account SET inactive_month=#{month} WHERE family_id=#{familyId} AND id=#{id}")
-    int deactivate(@Param("familyId") long familyId, @Param("id") long id, @Param("month") LocalDate month);
+    int setInactiveMonth(@Param("familyId") long familyId, @Param("id") long id, @Param("month") LocalDate month);
 
     @Select("SELECT " + BALANCE_COLUMNS + " FROM lite_balance WHERE family_id=#{familyId} "
             + "AND month_start=#{month} AND version=#{version} ORDER BY account_id")
     List<Balance> balances(@Param("familyId") long familyId, @Param("month") LocalDate month,
                            @Param("version") int version);
+
+    @Update("UPDATE lite_balance SET confirmed=0,confirmed_by=NULL,confirmed_at=NULL "
+            + "WHERE family_id=#{family} AND account_id=#{id} AND month_start=#{date} AND version=#{version}")
+    void requireReview(long family, long id, LocalDate date, int version);
 
     @Delete("DELETE FROM lite_balance WHERE family_id=#{familyId} AND month_start=#{month} "
             + "AND version=#{version} AND account_id=#{id}")

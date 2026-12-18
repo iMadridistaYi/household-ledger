@@ -46,6 +46,11 @@ public class LiteLoanService {
         return loans.loan(family, id);
     }
 
+    String accountFingerprint(long family, long id) {
+        var checks = loans.deletionChecks(family, id);
+        return checks.size() == 1 ? checks.getFirst().fingerprint() : null;
+    }
+
     // The account save and its initial principal share the account transaction.
     public void open(long family, long id, YearMonth month, LocalDate date, BigDecimal amount) {
         if (date == null || !YearMonth.from(date).equals(month) || date.isAfter(LocalDate.now(LiteMonths.ZONE))) {
@@ -62,6 +67,7 @@ public class LiteLoanService {
         var account = inventory.lockAccount(family, id);
         var loan = opening(family, id);
         if (!allowed(account, admin ? 0 : actor) || loan == null || state.monthStart().isBefore(account.firstMonth())
+                || inventory.isPaused(family, id, state.monthStart())
                 || account.inactiveMonth() != null && !state.monthStart().isBefore(account.inactiveMonth())) {
             throw new IllegalArgumentException("请选择可操作的借款账户");
         }

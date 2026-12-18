@@ -40,7 +40,7 @@
     <section class="ad-groups" id="ad-groups" aria-label="分组总览" hidden></section>
     <section id="management-list" class="management-cards" aria-label="家庭账户">
         <th:block th:each="a : ${accounts}"
-                  th:with="deletion=${loanDeletions[a.id()]},inactive=${a.inactiveMonth() != null && !a.inactiveMonth().isAfter(state.monthStart())},editable=${state.assetsOpen() && !a.firstMonth().isAfter(state.monthStart()) && !inactive}">
+                  th:with="deletion=${loanDeletions[a.id()]},debt=${a.kind() == 'LOAN' || a.kind() == 'CREDIT_CARD' || a.kind() == 'MORTGAGE' || a.kind() == 'CAR_LOAN'},inactive=${a.inactiveMonth() != null && !a.inactiveMonth().isAfter(state.monthStart())},editable=${state.assetsOpen() && !a.firstMonth().isAfter(state.monthStart()) && !inactive}">
         <article class="card mg-card"
                  th:attr="data-account-id=${a.id()},data-account-name=${a.name()},data-kind=${a.kind()},data-owner=${a.ownerId() ?: 'shared'}">
             <div class="mg-identity"><span class="mg-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-6 5h3"/></svg></span>
@@ -68,25 +68,47 @@
                 <button type="button" class="secondary" th:if="${editable}" th:attr="data-open-dialog=${'account-' + a.id()}">编辑账户</button>
                 <button type="button" class="secondary" th:if="${loanBalances[a.id()] != null}"
                         th:attr="data-open-dialog=${'loan-history-' + a.id()}">还款明细</button>
+                <button type="button" class="secondary" th:if="${inactive && debt}"
+                        th:attr="data-open-dialog=${'resume-' + a.id()}">恢复使用</button>
                 <button type="button" class="ad-delete" th:if="${deletion != null}"
-                        th:attr="data-open-dialog=${'delete-loan-' + a.id()}">删除借款账户</button>
+                        th:attr="data-open-dialog=${'delete-loan-' + a.id()}" th:text="${a.kind() == 'LOAN' ? '删除借款账户' : '删除账户'}"></button>
             </div>
         </article>
+            <dialog class="management-dialog" th:if="${inactive && debt}" th:id="${'resume-' + a.id()}" aria-label="恢复使用">
+                <header class="section-head"><h2 th:text="${'从 ' + month + ' 恢复使用？'}"></h2>
+                    <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button>
+                </header>
+                <div class="management-dialog-body">
+                    <strong th:text="${a.name() + ' #' + a.id() + ' · ' + (a.ownerId() == null ? '共同' : names[a.ownerId()])}"></strong>
+                    <p th:if="${loanBalances[a.id()] != null}" th:text="${'剩余本金 ¥' + #numbers.formatDecimal(loanBalances[a.id()],1,'COMMA',2,'POINT')}"></p>
+                    <p th:unless="${state.assetsOpen()}">这个月已提交盘点，请切换到可编辑月份。</p>
+                    <form th:if="${state.assetsOpen()}" method="post" th:action="@{/settings/accounts/resume}"
+                          data-managed-form data-success="账户已恢复，请到资产盘点核对余额。">
+                        <th:block th:replace="~{lite/fields :: context(${state.revision()})}"></th:block>
+                        <input type="hidden" name="id" th:value="${a.id()}">
+                        <input type="hidden" name="fingerprint" th:value="${deletion.fingerprint()}">
+                        <p>从所选月起重新参与盘点，保留原还款记录。此前停用月份不变。停用时清除的草稿需要重新填写。</p>
+                        <p class="notice problem" role="alert" hidden></p>
+                        <div class="actions ad-list-actions"><button type="button" class="secondary" data-close-dialog>取消</button>
+                            <button class="primary" type="submit">确认恢复</button></div>
+                    </form>
+                </div>
+            </dialog>
             <dialog class="management-dialog ad-delete-dialog" th:if="${deletion != null}"
                     th:id="${'delete-loan-' + a.id()}" th:attr="aria-labelledby=${'delete-title-' + a.id()}">
                 <header class="section-head">
-                    <div><h2 th:id="${'delete-title-' + a.id()}" th:text="${deletion.reason() == null ? '删除这笔借款？' : '暂不能删除'}"></h2>
-                        <small th:text="${'借款账户 #' + a.id()}"></small></div>
+                    <div><h2 th:id="${'delete-title-' + a.id()}" th:text="${deletion.reason() == null ? '删除这个账户？' : '暂不能删除'}"></h2>
+                        <small th:text="${'账户 #' + a.id()}"></small></div>
                     <button type="button" class="secondary" data-close-dialog aria-label="关闭">×</button>
                 </header>
                 <div class="management-dialog-body">
                     <dl class="ad-meta">
                         <div><dt>账户名称</dt><dd th:text="${a.name()}"></dd></div>
-                        <div><dt>欠款对象</dt><dd th:text="${a.counterparty() ?: '—'}"></dd></div>
+                        <div th:if="${debt}"><dt>欠款对象</dt><dd th:text="${a.counterparty() ?: '—'}"></dd></div>
                         <div><dt>归属</dt><dd th:text="${a.ownerId() == null ? '共同' : names[a.ownerId()]}"></dd></div>
                         <div><dt>生效月份</dt><dd th:text="${#temporals.format(a.firstMonth(),'yyyy-MM')}"></dd></div>
                         <div><dt>状态</dt><dd th:text="${inactive ? '已停用' : (a.firstMonth().isAfter(state.monthStart()) ? '未生效' : '使用中')}"></dd></div>
-                        <div><dt th:text="${month + ' 剩余本金'}"></dt>
+                        <div th:if="${a.kind() == 'LOAN'}"><dt th:text="${month + ' 剩余本金'}"></dt>
                             <dd th:text="${loanBalances[a.id()] == null ? '—' : '¥' + #numbers.formatDecimal(loanBalances[a.id()],1,'COMMA',2,'POINT')}"></dd></div>
                     </dl>
                     <div th:if="${deletion.reason() != null}">
@@ -94,12 +116,12 @@
                         <p class="muted" th:if="${editable}">如不再使用，可在「编辑账户」中选择「从所选月停用」。</p>
                         <div class="actions ad-list-actions"><button type="button" class="secondary" data-close-dialog>返回</button></div>
                     </div>
-                    <form th:unless="${deletion.reason() != null}" method="post" th:action="@{/settings/accounts/delete-loan}"
-                          data-managed-form data-success="已备份并删除所选借款账户。">
+                    <form th:unless="${deletion.reason() != null}" method="post" th:action="${a.kind() == 'LOAN'} ? @{/settings/accounts/delete-loan} : @{/settings/accounts/delete}"
+                          data-managed-form data-success="已备份并删除所选账户。">
                         <th:block th:replace="~{lite/fields :: context(${state.revision()})}"></th:block>
                         <input type="hidden" name="id" th:value="${a.id()}">
                         <input type="hidden" name="fingerprint" th:value="${deletion.fingerprint()}">
-                        <p>将永久删除这笔借款的档案和本金登记，其他同名借款不受影响。</p>
+                        <p>将永久删除该账户及其初始本金登记（如有）。其他同名账户不受影响。</p>
                         <p class="muted">系统会先备份整个账本。备份失败时不会删除。恢复备份会覆盖整个账本。</p>
                         <p class="notice problem" role="alert" hidden></p>
                         <div class="actions ad-list-actions">

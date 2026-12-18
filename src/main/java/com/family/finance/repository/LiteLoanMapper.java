@@ -28,6 +28,8 @@ public interface LiteLoanMapper {
             AND p.paid_on<=#{end} AND p.revoked_at IS NULL
         WHERE l.family_id=#{family} AND l.opened_on<=#{end} AND a.first_month<=#{end}
           AND (a.inactive_month IS NULL OR a.inactive_month>#{end})
+          AND NOT EXISTS (SELECT 1 FROM lite_account_pause gap WHERE gap.family_id=a.family_id
+              AND gap.account_id=a.id AND gap.paused_from<=#{end} AND gap.resumed_from>#{end})
         GROUP BY l.account_id,a.name,l.opening ORDER BY l.account_id
         """)
     List<Repayment> repayments(long family, LocalDate start, LocalDate end);
@@ -37,7 +39,7 @@ public interface LiteLoanMapper {
         public String reason() {
             if (hasExpenses) return "这笔借款已关联家庭支出，删除会影响历史账目。";
             if (hasPayments) return "这笔借款有还款记录，已撤销的还款也需要保留。";
-            if (hasBalances) return "这笔借款有盘点记录或草稿，删除会影响盘点数据。";
+            if (hasBalances) return "该账户有盘点记录或草稿，删除会影响盘点数据。";
             if (hasGold) return "该账户另有关联记录，暂不能删除。";
             return null;
         }
@@ -47,6 +49,8 @@ public interface LiteLoanMapper {
     @Select("""
         SELECT a.id, a.first_month,
           SHA2(JSON_ARRAY(a.family_id, a.id, a.kind, a.name, a.owner_id, a.first_month, a.inactive_month,
+              a.cash_rule,a.channel,a.fee_percent,a.benefit_date,a.benefit_amount,
+              (SELECT MAX(g.resumed_from) FROM lite_account_pause g WHERE g.family_id=a.family_id AND g.account_id=a.id),
               a.counterparty, a.annual_interest_percent, a.next_payment_date, l.opened_on, l.opening),256) AS fingerprint,
           l.account_id IS NOT NULL AS registered,
           EXISTS(SELECT 1 FROM lite_balance b WHERE b.family_id=a.family_id AND b.account_id=a.id) AS has_balances,
@@ -56,14 +60,14 @@ public interface LiteLoanMapper {
                  WHERE p.family_id=a.family_id AND p.account_id=a.id) AS has_expenses,
           EXISTS(SELECT 1 FROM lite_gold_event g WHERE g.family_id=a.family_id AND g.account_id=a.id) AS has_gold
         FROM lite_account a LEFT JOIN lite_loan l ON l.family_id=a.family_id AND l.account_id=a.id
-        WHERE a.family_id=#{family} AND a.kind='LOAN' AND (#{id} IS NULL OR a.id=#{id})
+        WHERE a.family_id=#{family} AND (#{id} IS NULL OR a.id=#{id})
         """)
     List<Deletion> deletionChecks(long family, Long id);
 
     @Delete("DELETE FROM lite_loan WHERE family_id=#{family} AND account_id=#{id}")
     int deleteOpening(long family, long id);
 
-    @Delete("DELETE FROM lite_account WHERE family_id=#{family} AND id=#{id} AND kind='LOAN'")
+    @Delete("DELETE FROM lite_account WHERE family_id=#{family} AND id=#{id}")
     int deleteAccount(long family, long id);
 
     class Key { public Long id; }

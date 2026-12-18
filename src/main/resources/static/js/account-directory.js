@@ -53,7 +53,7 @@
         byId('ad-info-title').textContent = card.dataset.accountName;
         const facts = [
             ['账户类型', text(card, '[data-account-type]')],
-            ['账户编号', card.dataset.kind === 'LOAN' ? '#' + card.dataset.accountId : ''],
+            ['账户编号', '#' + card.dataset.accountId],
             ['归属', text(card, '[data-owner-name]')],
             ['生效月份', card.querySelector('[data-effective]').dataset.effective],
             ['状态', text(card, '[data-status]')],

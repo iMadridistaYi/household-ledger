@@ -16,7 +16,7 @@
                 <thead><tr><th>执行时间</th><th>来源</th><th>状态</th><th class="table-action">文件</th></tr></thead>
                 <tbody><tr th:each="run : ${runs}">
                     <td th:text="${run.completed() == null ? '—' : #temporals.format(run.completed(),'yyyy-MM-dd HH:mm',policy.zone())}"></td>
-                    <td th:switch="${run.kind()}"><span th:case="'AUTO'">自动</span><span th:case="'MANUAL'">手动</span><span th:case="'PRE_RESTORE'">恢复前</span><span th:case="'PRE_DELETE'">删除借款前</span><span th:case="*">清理</span></td>
+                    <td th:switch="${run.kind()}"><span th:case="'AUTO'">自动</span><span th:case="'MANUAL'">手动</span><span th:case="'PRE_RESTORE'">恢复前</span><span th:case="'PRE_DELETE'">删除账户前</span><span th:case="*">清理</span></td>
                     <td><span th:switch="${run.state()}"><span th:case="'SUCCESS'">成功</span><span th:case="'FAILED'">失败</span><span th:case="'CLEANED'">已清理</span><span th:case="'MISSED'">已错过</span><span th:case="*">执行中</span></span>
                         <small th:if="${run.note() != null}" th:text="${run.note()}"></small></td>
                     <td class="table-action"><a th:if="${run.state() == 'SUCCESS' && run.digest() != null}" th:href="@{/settings/backup/download/{id}(id=${run.id()})}">下载</a></td>
@@ -40,7 +40,7 @@
                 <label>保留最近备份份数 <input type="number" name="retention" min="1" max="1000" th:value="${policy.retention()}" required></label>
                 <div class="actions mg-form-wide"><button type="button" class="secondary" data-close-dialog>取消</button><button class="primary">保存排程</button></div>
             </form>
-            <p class="muted">手动、自动、删除借款前和恢复前备份统一计数。每天 03:00 及备份成功后清理更早的备份文件。</p>
+            <p class="muted">手动、自动、删除账户前和恢复前备份统一计数。每天 03:00 及备份成功后清理更早的备份文件。</p>
             </div>
         </dialog>
     <dialog class="management-dialog" id="backup-restore" aria-labelledby="backup-restore-title"

@@ -29,7 +29,7 @@ public class LoanDeletionService {
     }
 
     private static IllegalArgumentException stale() {
-        return new IllegalArgumentException("借款或账期已变化，请刷新后重新确认。");
+        return new IllegalArgumentException("账户或账期已变化，请刷新后重新确认。");
     }
 
     private Deletion check(long family, long id, String fingerprint) {
@@ -44,15 +44,20 @@ public class LoanDeletionService {
     // HouseholdSecurity holds the ledger write lock across preflight, backup and commit.
     // Keep backup records outside the deletion transaction, even if either delete fails.
     public void delete(long family, YearMonth month, long revision, long id, String fingerprint) {
+        delete(family, month, revision, id, fingerprint, true);
+    }
+
+    public void delete(long family, YearMonth month, long revision, long id, String fingerprint, boolean loanOnly) {
         if (calendar.view(family, month).revision() != revision) throw stale();
         check(family, id, fingerprint);
         backups.beforeLoanDeletion();
         transaction.executeWithoutResult(status -> {
             calendar.lock(family, month, revision);
             var account = inventory.lockAccount(family, id);
-            if (account == null || !"LOAN".equals(account.kind())) throw stale();
+            if (account == null || (loanOnly && !"LOAN".equals(account.kind()))) throw stale();
             var target = check(family, id, fingerprint);
             if (target.registered() && loans.deleteOpening(family, id) != 1) throw stale();
+            inventory.removePauses(family, id);
             if (loans.deleteAccount(family, id) != 1) throw stale();
             months.touchFrom(family, target.firstMonth());
         });

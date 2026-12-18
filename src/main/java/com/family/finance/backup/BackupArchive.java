@@ -20,7 +20,8 @@ import java.util.zip.*;
 @RequiredArgsConstructor
 public class BackupArchive {
     public static final int MAX_BYTES = 32 * 1024 * 1024;
-    private static final int FORMAT = 10;
+    private static final int FORMAT = 11;
+    private static final Map<String,String> PRE_PAUSE;
     private static final Map<String,String> PRE_PAID;
     private static final Map<String, String> PRE_PLANNING;
     private static final Map<String, String> PRE_ALERT_RULE;
@@ -73,6 +74,8 @@ public class BackupArchive {
         tables.put("lite_health_rule","family_id,saving,debt,liquidity,completeness,revision");
         PRE_PAID = Map.copyOf(tables);
         tables.put("lite_income_bonus", tables.get("lite_income_bonus") + ",paid_month");
+        PRE_PAUSE = Map.copyOf(tables);
+        tables.put("lite_account_pause", "family_id,account_id,paused_from,resumed_from");
         TABLES = Collections.unmodifiableMap(tables);
     }
 
@@ -138,8 +141,9 @@ public class BackupArchive {
             boolean preAlertRule = manifest.format() == 7 && "3.5.0".equals(manifest.appVersion());
             boolean prePlanning = manifest.format()==8 && "3.5.1".equals(manifest.appVersion());
             boolean prePaid = manifest.format()==9 && "3.6.0".equals(manifest.appVersion());
+            boolean prePause = manifest.format()==10 && "3.6.1".equals(manifest.appVersion());
             boolean current = manifest.format() == FORMAT && build.getVersion().equals(manifest.appVersion());
-            if (!(legacy || preLoan || preCash || preConfirmation || preExpenseConfirmation || preCoverage || preAlertRule || prePlanning || prePaid || current)
+            if (!(legacy || preLoan || preCash || preConfirmation || preExpenseConfirmation || preCoverage || preAlertRule || prePlanning || prePaid || prePause || current)
                     || !hash(data).equals(manifest.dataDigest())) throw new IOException("version or digest");
             Instant.parse(manifest.createdAt());
             Map<String,List<Map<String,String>>> rows = json.readValue(data, new TypeReference<>() {});
@@ -185,9 +189,13 @@ public class BackupArchive {
                 rows.put("lite_cash_reserve", List.of());
                 rows.put("lite_health_rule", List.of());
             }
-            if (!current) {
+            if (manifest.format()<10) {
                 validateColumns(rows, PRE_PAID);
                 rows.get("lite_income_bonus").forEach(row -> row.put("paid_month",null));
+            }
+            if (manifest.format()<11) {
+                validateColumns(rows, PRE_PAUSE);
+                rows.put("lite_account_pause", List.of());
             }
             validate(rows);
             if (!manifest.equals(summarize(rows, manifest.createdAt(), manifest.appVersion(), hash(data), manifest.format())))
@@ -253,7 +261,7 @@ public class BackupArchive {
 
     private static Manifest summarize(Map<String, List<Map<String, String>>> rows, String at, String version, String digest, int format) {
         var counts = new LinkedHashMap<String, Integer>();
-        (format == 1 ? LEGACY : format == 2 ? PRE_LOAN : format < 7 ? PRE_COVERAGE : format == 7 ? PRE_ALERT_RULE : format == 8 ? PRE_PLANNING : TABLES).keySet().forEach(name -> counts.put(name, rows.get(name).size()));
+        (format == 1 ? LEGACY : format == 2 ? PRE_LOAN : format < 7 ? PRE_COVERAGE : format == 7 ? PRE_ALERT_RULE : format == 8 ? PRE_PLANNING : format < 11 ? PRE_PAUSE : TABLES).keySet().forEach(name -> counts.put(name, rows.get(name).size()));
         var months = rows.get("lite_month").stream().map(item -> LocalDate.parse(item.get("month_start"))).sorted().toList();
         var admin = rows.get("member").stream()
                 .filter(item -> "ADMIN".equals(item.get("role_label")) && item.get("archived_at") == null)
@@ -305,6 +313,7 @@ public class BackupArchive {
         if (retain < 1 || retain > 1000) throw new IllegalArgumentException("retention");
         var members = keys(rows, "member", "id");
         var accounts = keys(rows, "lite_account", "id");
+        validatePauses(rows);
         var months = keys(rows, "lite_month", "month_start");
         var categories = keys(rows, "lite_expense_category", "id");
         var templates = keys(rows, "lite_expense_template", "id");
@@ -391,6 +400,26 @@ public class BackupArchive {
             default -> false;
         };
         if (!valid) throw new IllegalArgumentException("coverage selection");
+    }
+
+    static void validatePauses(Map<String,List<Map<String,String>>> rows) {
+        var accounts = new java.util.HashMap<String, Map<String,String>>();
+        for (var a : rows.get("lite_account")) accounts.put(a.get("id"), a);
+        var ends = new java.util.HashMap<String,LocalDate>();
+        for (var p : rows.get("lite_account_pause")) {
+            String id = p.get("account_id");
+            var a = accounts.get(id);
+            var from = LocalDate.parse(p.get("paused_from"));
+            var until = LocalDate.parse(p.get("resumed_from"));
+            var previous = ends.put(id, until);
+            if (a == null || !a.get("family_id").equals(p.get("family_id"))
+                    || !Set.of("LOAN","CAR_LOAN","MORTGAGE","CREDIT_CARD").contains(a.get("kind"))
+                    || from.getDayOfMonth()!=1 || until.getDayOfMonth()!=1 || !from.isBefore(until)
+                    || from.isBefore(LocalDate.parse(a.get("first_month")))
+                    || previous != null && from.isBefore(previous)
+                    || a.get("inactive_month") != null && until.isAfter(LocalDate.parse(a.get("inactive_month"))))
+                throw new IllegalArgumentException("invalid pause");
+        }
     }
 
     private static Set<String> keys(Map<String,List<Map<String,String>>> rows, String table, String key) {

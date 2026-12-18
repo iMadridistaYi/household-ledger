@@ -386,3 +386,13 @@ SET @upgrade_sql = IF(EXISTS (SELECT 1 FROM information_schema.COLUMNS
 PREPARE upgrade_stmt FROM @upgrade_sql;
 EXECUTE upgrade_stmt;
 DEALLOCATE PREPARE upgrade_stmt;
+
+CREATE TABLE IF NOT EXISTS lite_account_pause (
+    family_id BIGINT NOT NULL,
+    account_id BIGINT NOT NULL,
+    paused_from DATE NOT NULL,
+    resumed_from DATE NOT NULL,
+    PRIMARY KEY(family_id,account_id,paused_from),
+    FOREIGN KEY(family_id,account_id) REFERENCES lite_account(family_id,id),
+    CHECK (DAYOFMONTH(paused_from)=1 AND DAYOFMONTH(resumed_from)=1 AND paused_from<resumed_from)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

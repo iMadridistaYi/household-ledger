@@ -160,7 +160,7 @@ class LiteInventoryServiceTest {
             assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
         }
         assertThrows(ResponseStatusException.class, () -> service.deactivate(1, 2, month, 5, 7));
-        verify(inventory, never()).deactivate(anyLong(), anyLong(), any());
+        verify(inventory, never()).setInactiveMonth(anyLong(), anyLong(), any());
         when(months.lock(1, date)).thenReturn(new Month(date, 1, 1, 1, null, 5));
         assertThrows(IllegalArgumentException.class, () ->
                 service.saveBalance(1, 2, month, 5, 7, BigDecimal.TEN, null, null, null));
@@ -202,5 +202,41 @@ class LiteInventoryServiceTest {
                 service.saveBalance(1, 2, month, 4, 7, BigDecimal.ONE, null, null, null));
         assertEquals(HttpStatus.CONFLICT, stale.getStatusCode());
         verify(inventory, never()).save(anyLong(), any(), anyInt(), any());
+    }
+
+    @Test void laterPublishedMonthAndStalePreviewProtectInactiveAccount() {
+        var old = account(7, null, "MORTGAGE");
+        var date = state.monthStart();
+        when(inventory.lockAccount(1,7)).thenReturn(new Account(7,null,old.name(),old.kind(),
+                old.firstMonth(),old.firstMonth(),null,null,null,null,null,null,null));
+        when(loans.accountFingerprint(1,7)).thenReturn("current");
+        assertThrows(IllegalArgumentException.class, () -> service.resume(1,month,5,7,"stale"));
+        when(inventory.firstPublished(1,date,null)).thenReturn(date.plusMonths(1));
+        var failure = assertThrows(IllegalArgumentException.class, () -> service.resume(1,month,5,7,"current"));
+        assertTrue(failure.getMessage().contains(month.plusMonths(1).toString()));
+        verify(inventory,never()).setInactiveMonth(anyLong(), anyLong(), any());
+        verify(inventory,never()).addPause(anyLong(),anyLong(),any(),any());
+    }
+
+    @Test void cannotResumeAnAssetOrAnActiveDebt() {
+        account(7, null, "CASH");
+        assertThrows(ResponseStatusException.class, () -> service.resume(1,month,5,7,"stamp"));
+        account(7, null, "CREDIT_CARD");
+        when(loans.accountFingerprint(1,7)).thenReturn("stamp");
+        assertThrows(IllegalArgumentException.class, () -> service.resume(1,month,5,7,"stamp"));
+        verify(months, never()).touchFrom(anyLong(), any());
+    }
+
+    @Test void partialResumeDoesNotRemoveLaterPause() {
+        account(7, null, "LOAN");
+        var date = state.monthStart();
+        when(loans.accountFingerprint(1,7)).thenReturn("stamp");
+        when(inventory.nextPause(1,7,date)).thenReturn(
+                new LiteInventoryMapper.Pause(7,date.minusMonths(1),date.plusMonths(2)));
+        service.resume(1,month,5,7,"stamp");
+        verify(inventory).removePause(1,7,date.minusMonths(1));
+        verify(inventory).addPause(1,7,date.minusMonths(1),date);
+        verify(inventory,never()).setInactiveMonth(anyLong(),anyLong(),any());
+        verify(inventory).requireReview(1,7,date,1);
     }
 }

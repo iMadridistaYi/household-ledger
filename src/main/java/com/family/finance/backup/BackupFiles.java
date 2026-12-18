@@ -74,13 +74,13 @@ public class BackupFiles {
     public void beforeLoanDeletion() {
         String id = UUID.randomUUID().toString();
         if (!generate("PRE_DELETE", null, null, id)) {
-            throw new IllegalArgumentException("删除前备份失败，借款已保留。请到备份与恢复查看执行记录。");
+            throw new IllegalArgumentException("删除前备份失败，账户已保留。请到备份与恢复查看执行记录。");
         }
         // Verify the file on disk before rotating any earlier backups.
         archive.inspect(download(id));
         retention();
         if (!Files.isRegularFile(path(id, ".zip"), LinkOption.NOFOLLOW_LINKS)) {
-            throw new IllegalArgumentException("未能保留删除前备份，借款已保留。");
+            throw new IllegalArgumentException("未能保留删除前备份，账户已保留。");
         }
     }
 
